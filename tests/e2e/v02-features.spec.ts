@@ -233,3 +233,17 @@ test('smart tools: silence removal and scene detection run locally', async ({ pa
   expect(v[1].start).toBeGreaterThan(1.6); expect(v[1].start).toBeLessThan(2.4);
   expect(v[2].start).toBeGreaterThan(3.6); expect(v[2].start).toBeLessThan(4.4);
 });
+
+test('dashboard: drop files to start a project (video + image go to the right tracks)', async ({ page }) => {
+  await page.goto('/app');
+  await page.getByTestId('start-files').setInputFiles([fx('sample-vp9.webm'), fx('overlay.png')]);
+  await expect(page).toHaveURL(/\/app\/editor\//, { timeout: 30_000 });
+  await expect(page.getByRole('button', { name: /^video clip/ })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /^image clip overlay.png/ })).toBeVisible();
+  await waitSaved(page);
+  const p = await savedProject(page);
+  expect(p.name).toBe('sample-vp9');
+  expect(p.tracks.find((t: any) => t.name === 'Overlay').clips).toHaveLength(1);
+  await page.goto('/app');
+  await expect(page.getByText(/2 media · 2 clips/).first()).toBeVisible();
+});

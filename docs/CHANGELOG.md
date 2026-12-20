@@ -11,6 +11,7 @@ Added (completed and tested in Chromium + Firefox on Linux, see QA_REPORT)
 - Tracks: lock (clips can be selected but not moved, trimmed or deleted) and solo.
 - Speed: pitch-preserving option (WSOLA time-stretch) for audio and video sound, up to 10-minute clips.
 - Export: 720p, 1080p, 1440p, 4K (2160p) when the browser can encode it (buttons are disabled otherwise); 24/25/30/50/60 fps; four quality levels or exact Mbps; codec choice (H.264, HEVC, VP9, AV1; AAC, Opus) with unsupported options marked.
+- Dashboard: drop or pick files to start a project in one step (portrait video makes a 9:16 project); feature overview cards; project cards show media and clip counts.
 - Smart tools (local, no AI model, nothing uploaded): silence detection + one-step removal with ripple; scene-cut detection + split at cuts.
 Changed
 - Inspector reorganised into tabs (Edit, Color, Animate, Audio, Style); duplicate speed buttons removed from the Inspector (they stay in Effects).

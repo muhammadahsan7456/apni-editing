@@ -9,7 +9,7 @@ Environment: same Linux arm64 sandbox, Chromium 161 + Firefox 162 headless (no G
 | `npm test` (Vitest) | ✅ 37/37 (18 at v0.1.1; new: keyframes, transitions, image clips, LUT parse + CPU sampling, curves, WSOLA 2×/0.5×, migration v1→v2, silence ripple, multi-split) |
 | `npm run build` | ✅ |
 | `npm audit` | ✅ 0 vulnerabilities |
-| Playwright, Chromium desktop + Pixel 7 + Firefox (excluding the 60 MB perf test) | ✅ 73 passed, 0 failed (5.0 min) — baseline v0.1.1 was 58 |
+| Playwright, Chromium desktop + Pixel 7 + Firefox (excluding the 60 MB perf test) | ✅ 75 passed, 0 failed (5.0 min) — baseline v0.1.1 was 58 |
 
 New e2e tests (`tests/e2e/v02-features.spec.ts`, both Chromium and Firefox): image layer on Overlay track + opacity + undo + export pixel check; keyframed position (preview + exported frame); fade/dissolve transitions + cross dissolve (export duration and first frame black); temperature, broken + valid .cube LUT, export vs preview pixel match; text weight/outline/rotation + lower-third; stickers, track lock and solo; export fps, 4K probe, pitch after 2× speed; silence removal and scene detection on a synthetic clip.
 
