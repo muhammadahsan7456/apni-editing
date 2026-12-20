@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Loader2, PanelLeft, SlidersHorizontal } from 'lucide-react';
 import { PreviewEngine } from '../../engine/preview';
 import { getMedia, getProject, purgeOrphanMedia, saveProject } from '../../services/storage';
-import { isValidProject } from '../../services/projects';
+import { isValidProject, migrateProject } from '../../services/projects';
 import { useEditor, useProject } from '../../stores/editorStore';
 import { useSettings } from '../../stores/settingsStore';
 import { useApplyTheme } from '../../hooks/useTheme';
@@ -38,7 +38,7 @@ export default function EditorPage() {
         const p = id ? await getProject(id) : undefined;
         if (!alive) return;
         if (!p || !isValidProject(p)) { setError('This project could not be found in this browser.'); return; }
-        load(p);
+        load(migrateProject(p));
         purgeOrphanMedia(p).catch(() => {});
       } catch {
         setError('Could not open browser storage. Private/incognito windows may block it.');

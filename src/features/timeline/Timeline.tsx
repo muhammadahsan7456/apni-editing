@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, type PointerEvent as RPointerEvent } from 'react';
 import {
-  Scissors, Trash2, Copy, ZoomIn, ZoomOut, Eye, EyeOff, Volume2, VolumeX, Plus, ChevronLeft, ChevronRight, Magnet, Type, Film, Music2, X,
+  Scissors, Trash2, Copy, ZoomIn, ZoomOut, Eye, EyeOff, Volume2, VolumeX, Plus, ChevronLeft, ChevronRight, Magnet, Type, Film, Music2, X, Lock, Unlock, Headphones,
 } from 'lucide-react';
 import type { Clip, MediaAsset, Project, Track } from '../../types/project';
 import { useEditor, useProject } from '../../stores/editorStore';
@@ -10,7 +10,7 @@ import { useEngine, usePlayback } from '../editor/context';
 import { deleteSelected, duplicateSelected, moveSelected, splitAtPlayhead } from '../editor/actions';
 import { formatTime } from '../../utils/format';
 
-const HEADER_W = 132;
+const HEADER_W = 156;
 const ROW_H: Record<Track['type'], number> = { text: 34, video: 58, audio: 46 };
 const SNAP_PX = 8;
 
@@ -39,7 +39,7 @@ export function Timeline() {
         <TB label="Delete (Del)" disabled={!selected} onClick={() => deleteSelected(false)}><Trash2 size={16} /></TB>
         <TB label="Move earlier" disabled={!selected} onClick={() => moveSelected(-1)}><ChevronLeft size={16} /></TB>
         <TB label="Move later" disabled={!selected} onClick={() => moveSelected(1)}><ChevronRight size={16} /></TB>
-        <TB label="Close gaps on all tracks" onClick={() => useEditor.getState().apply((p) => p.tracks.reduce((acc, t) => (t.type === 'text' ? acc : closeGaps(acc, t.id)), p))}><Magnet size={16} /></TB>
+        <TB label="Close gaps on all tracks" onClick={() => useEditor.getState().apply((p) => p.tracks.reduce((acc, t) => (t.type === 'text' || t.locked || t.name === 'Overlay' ? acc : closeGaps(acc, t.id)), p))}><Magnet size={16} /></TB>
         <div className="mx-2 h-5 w-px bg-ink-700" />
         <PlayheadTime />
         <div className="ml-auto flex items-center gap-1">
@@ -82,8 +82,8 @@ export function Timeline() {
 
 function TB({ label, children, onClick, disabled }: { label: string; children: React.ReactNode; onClick: () => void; disabled?: boolean }) {
   return (
-    <button title={label} aria-label={label} disabled={disabled} onClick={onClick}
-      className="inline-flex h-8 min-w-8 items-center justify-center gap-0.5 rounded-md px-1.5 text-ink-300 hover:bg-ink-800 hover:text-white disabled:opacity-30">
+    <button data-tip={label} data-tip-pos="bottom" aria-label={label} disabled={disabled} onClick={onClick}
+      className="inline-flex h-8 min-w-8 items-center justify-center gap-0.5 rounded-md px-1.5 text-ink-300 transition-colors hover:bg-ink-800 hover:text-white disabled:opacity-30">
       {children}
     </button>
   );
@@ -135,6 +135,14 @@ function TrackRow({ track, project, pxPerSec, selected, canRemove }: { track: Tr
       <div className="sticky left-0 z-10 flex shrink-0 items-center gap-1 border-r border-ink-800 bg-ink-900 px-2 text-xs" style={{ width: HEADER_W }}>
         <Icon size={13} className="shrink-0 text-ink-400" />
         <span className="flex-1 truncate text-ink-300">{track.name}</span>
+        <button aria-label={track.locked ? 'Unlock track' : 'Lock track'} aria-pressed={track.locked} title={track.locked ? 'Unlock' : 'Lock'} className="rounded p-1 hover:bg-ink-800" onClick={() => apply((p) => updateTrack(p, track.id, { locked: !track.locked }))}>
+          {track.locked ? <Lock size={12} className="text-saffron-400" /> : <Unlock size={12} className="text-ink-500" />}
+        </button>
+        {track.type !== 'text' && (
+          <button aria-label={track.solo ? 'Unsolo track' : 'Solo track'} aria-pressed={track.solo} title={track.solo ? 'Unsolo' : 'Solo (hear only this)'} className="rounded p-1 hover:bg-ink-800" onClick={() => apply((p) => updateTrack(p, track.id, { solo: !track.solo }))}>
+            <Headphones size={12} className={track.solo ? 'text-lagoon-400' : 'text-ink-500'} />
+          </button>
+        )}
         {track.type !== 'text' && (
           <button aria-label={track.muted ? 'Unmute track' : 'Mute track'} title={track.muted ? 'Unmute' : 'Mute'} className="rounded p-1 hover:bg-ink-800" onClick={() => apply((p) => updateTrack(p, track.id, { muted: !track.muted }))}>
             {track.muted ? <VolumeX size={13} className="text-red-400" /> : <Volume2 size={13} />}
@@ -147,9 +155,9 @@ function TrackRow({ track, project, pxPerSec, selected, canRemove }: { track: Tr
         )}
         {canRemove && <button aria-label="Remove track" title="Remove track" className="rounded p-1 hover:bg-ink-800" onClick={() => apply((p) => removeTrack(p, track.id))}><X size={13} /></button>}
       </div>
-      <div className={`relative flex-1 ${track.hidden ? 'opacity-40' : ''}`} data-track-id={track.id} data-track-type={track.type}>
+      <div className={`relative flex-1 ${track.hidden ? 'opacity-40' : ''} ${track.locked ? 'bg-[repeating-linear-gradient(135deg,transparent_0_6px,rgba(255,255,255,0.025)_6px_12px)]' : ''}`} data-track-id={track.id} data-track-type={track.type}>
         {track.clips.map((c) => (
-          <ClipView key={c.id} clip={c} asset={c.type !== 'text' ? assets.get(c.assetId) : undefined} pxPerSec={pxPerSec} height={h} selected={selected === c.id} />
+          <ClipView key={c.id} clip={c} asset={c.type !== 'text' ? assets.get(c.assetId) : undefined} pxPerSec={pxPerSec} height={h} selected={selected === c.id} locked={track.locked} />
         ))}
       </div>
     </div>
@@ -167,7 +175,7 @@ function snap(t: number, cands: number[], pxPerSec: number) {
   return best;
 }
 
-const ClipView = memo(function ClipView({ clip, asset, pxPerSec, height, selected }: { clip: Clip; asset?: MediaAsset; pxPerSec: number; height: number; selected: boolean }) {
+const ClipView = memo(function ClipView({ clip, asset, pxPerSec, height, selected, locked }: { clip: Clip; asset?: MediaAsset; pxPerSec: number; height: number; selected: boolean; locked: boolean }) {
   const engine = useEngine();
   const left = clip.start * pxPerSec;
   const w = Math.max(4, clipDuration(clip) * pxPerSec);
@@ -177,6 +185,7 @@ const ClipView = memo(function ClipView({ clip, asset, pxPerSec, height, selecte
     if (e.button !== 0) return;
     const st = useEditor.getState();
     st.select(clip.id);
+    if (locked) return; // locked tracks: select only
     const before = st.history!.present;
     const x0 = e.clientX;
     const cands = snapCandidates(before, clip.id, engine.currentTime);
@@ -192,7 +201,9 @@ const ClipView = memo(function ClipView({ clip, asset, pxPerSec, height, selecte
         const sEnd = snap(ns + dur, cands, pxPerSec) - dur;
         ns = sStart !== ns ? sStart : sEnd !== ns ? sEnd : ns;
         const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-track-id]');
-        const toTrack = under && under.dataset.trackType === (clip.type) ? under.dataset.trackId : undefined;
+        const wantType = clip.type === 'image' ? 'video' : clip.type;
+        const lockedTarget = under ? before.tracks.find((t) => t.id === under.dataset.trackId)?.locked : false;
+        const toTrack = under && under.dataset.trackType === wantType && !lockedTarget ? under.dataset.trackId : undefined;
         useEditor.getState().apply(() => moveClip(before, clip.id, ns, toTrack), false);
       } else {
         const edgeT = (kind === 'start' ? clip.start : clipEnd(clip)) + dx;
@@ -208,9 +219,13 @@ const ClipView = memo(function ClipView({ clip, asset, pxPerSec, height, selecte
     window.addEventListener('pointerup', onUp);
   };
 
-  const color = clip.type === 'video' ? 'bg-violet-clip/85 border-violet-clip' : clip.type === 'audio' ? 'bg-lagoon-500/70 border-lagoon-400' : 'bg-saffron-400/85 border-saffron-400';
+  const color = clip.type === 'video' ? 'bg-violet-clip/85 border-violet-clip' : clip.type === 'image' ? 'bg-sky-600/80 border-sky-400' : clip.type === 'audio' ? 'bg-lagoon-500/70 border-lagoon-400' : 'bg-saffron-400/85 border-saffron-400';
   const label = clip.type === 'text' ? clip.text || 'Text' : asset?.name ?? 'Missing media';
-  const speed = clip.type !== 'text' && clip.speed !== 1 ? ` · ${clip.speed}x` : '';
+  const speed = (clip.type === 'video' || clip.type === 'audio') && clip.speed !== 1 ? ` · ${clip.speed}x` : '';
+  const dur = clipDuration(clip);
+  const kfTimes = clip.type === 'audio' ? [] : [...new Set(Object.values(clip.keyframes ?? {}).flatMap((l) => (l ?? []).map((k) => k.t)))];
+  const tIn = clip.type !== 'audio' ? clip.transitionIn : null;
+  const tOut = clip.type !== 'audio' ? clip.transitionOut : null;
 
   return (
     <div
@@ -220,14 +235,17 @@ const ClipView = memo(function ClipView({ clip, asset, pxPerSec, height, selecte
       className={`group absolute top-1 overflow-hidden rounded-md border text-[11px] text-white shadow-sm ${color} ${selected ? 'ring-2 ring-white' : ''} cursor-grab touch-none active:cursor-grabbing`}
       style={{ left, width: w, height }}
     >
-      {clip.type === 'video' && asset?.thumbnail && (
-        <div className="absolute inset-0 opacity-50" style={{ backgroundImage: `url(${asset.thumbnail})`, backgroundSize: `auto ${height}px`, backgroundRepeat: 'repeat-x' }} />
+      {(clip.type === 'video' || clip.type === 'image') && asset?.thumbnail && (
+        <div className="absolute inset-0 opacity-50" style={{ backgroundImage: `url(${asset.thumbnail})`, backgroundSize: `auto ${height}px`, backgroundRepeat: clip.type === 'image' ? 'no-repeat' : 'repeat-x', backgroundPosition: 'left center' }} />
       )}
+      {tIn && <div className="pointer-events-none absolute inset-y-0 left-0 bg-gradient-to-r from-black/55 to-transparent" style={{ width: Math.min(w, tIn.duration * pxPerSec) }} title={`${tIn.type} in`} />}
+      {tOut && <div className="pointer-events-none absolute inset-y-0 right-0 bg-gradient-to-l from-black/55 to-transparent" style={{ width: Math.min(w, tOut.duration * pxPerSec) }} title={`${tOut.type} out`} />}
+      {kfTimes.map((t) => t <= dur + 1e-6 && <span key={t} aria-hidden className="pointer-events-none absolute bottom-1 h-2 w-2 -translate-x-1/2 rotate-45 border border-ink-950 bg-ember-400" style={{ left: t * pxPerSec }} />)}
       {clip.type === 'audio' && asset?.waveform && <Waveform peaks={asset.waveform} clip={clip} duration={asset.duration} />}
       <span className="relative block truncate px-2 pt-1 font-medium drop-shadow">{label}{speed}</span>
-      {clip.type !== 'text' && clip.muted && <VolumeX size={12} className="absolute bottom-1 left-2" />}
-      <div onPointerDown={(e) => startDrag(e, 'start')} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize bg-white/0 hover:bg-white/40" aria-hidden />
-      <div onPointerDown={(e) => startDrag(e, 'end')} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize bg-white/0 hover:bg-white/40" aria-hidden />
+      {(clip.type === 'video' || clip.type === 'audio') && clip.muted && <VolumeX size={12} className="absolute bottom-1 left-2" />}
+      {!locked && <div onPointerDown={(e) => startDrag(e, 'start')} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize bg-white/0 hover:bg-white/40" aria-hidden />}
+      {!locked && <div onPointerDown={(e) => startDrag(e, 'end')} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize bg-white/0 hover:bg-white/40" aria-hidden />}
     </div>
   );
 });

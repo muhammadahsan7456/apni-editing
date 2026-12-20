@@ -1,7 +1,9 @@
 import type { MediaAsset, Project } from '../../types/project';
 import { importFile, MediaImportError } from '../../services/media';
+import { parseCube } from '../../utils/lut';
+import { uid } from '../../utils/id';
 import { ensureSpaceFor, putMedia, requestPersistence } from '../../services/storage';
-import { addAssetClip } from '../../engine/timeline';
+import { placeAsset } from '../../engine/timeline';
 
 export interface ImportOutcome { project: Project; added: MediaAsset[]; errors: string[] }
 
@@ -23,7 +25,7 @@ export async function importIntoProject(project: Project, files: File[], opts: {
       const asset = await importFile(f);
       await putMedia(asset.id, p.id, f);
       p = { ...p, assets: [...p.assets, asset], updatedAt: Date.now() };
-      if (opts.addToTimeline) p = addAssetClip(p, asset).project;
+      if (opts.addToTimeline) p = placeAsset(p, asset);
       if (!p.thumbnail && asset.thumbnail) p = { ...p, thumbnail: asset.thumbnail };
       added.push(asset);
     } catch (e) {
@@ -31,4 +33,14 @@ export async function importIntoProject(project: Project, files: File[], opts: {
     }
   }
   return { project: p, added, errors };
+}
+
+/** Validate a .cube LUT, store it with the project and return its asset (kind "lut"). */
+export async function importLutFile(projectId: string, f: File): Promise<MediaAsset> {
+  if (!/\.cube$/i.test(f.name)) throw new MediaImportError('Please choose a .cube LUT file.');
+  if (f.size > 20 * 1024 ** 2) throw new MediaImportError('This LUT file is too large (max 20 MB).');
+  parseCube(await f.text()); // throws a readable error when invalid
+  const asset: MediaAsset = { id: uid('asset'), name: f.name.slice(0, 120), kind: 'lut', mimeType: 'text/plain', size: f.size, duration: 0, createdAt: Date.now() };
+  await putMedia(asset.id, projectId, f);
+  return asset;
 }

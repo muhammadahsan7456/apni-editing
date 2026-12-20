@@ -1,11 +1,19 @@
-import { useRef } from 'react';
-import { RotateCw, FlipHorizontal, RotateCcw, VolumeX, Volume2 } from 'lucide-react';
-import type { AudioClip, Clip, Project, TextClip, TextAnimation, VideoClip } from '../../types/project';
+import { useRef, useState } from 'react';
+import { RotateCw, FlipHorizontal, RotateCcw, VolumeX, Volume2, Diamond, ChevronLeft, ChevronRight, Lock, Upload, X, Layers } from 'lucide-react';
+import type {
+  AnimProp, AudioClip, Clip, Ease, ImageClip, Keyframe, Project, TextClip, TextAnimation, Transition, TransitionType, VideoClip, VisualClip,
+} from '../../types/project';
 import { useEditor, useProject } from '../../stores/editorStore';
 import { useSettings } from '../../stores/settingsStore';
-import { clipDuration, defaultAdjustments, defaultTransform, findClip, setSpeed, updateClip } from '../../engine/timeline';
+import { addCrossDissolve, clipDuration, defaultAdjustments, defaultTransform, findClip, identityCurves, setSpeed, updateClip } from '../../engine/timeline';
+import { keyframeAt, removeKeyframe, setKeyframe, valueAt } from '../../engine/animation';
 import { Slider } from '../../components/ui/Slider';
+import { Tabs } from '../../components/ui/Tabs';
 import { sanitizeText, formatTime } from '../../utils/format';
+import { usePlayback, useEngine } from './context';
+import { CurveEditor } from './CurveEditor';
+import { importLutFile } from '../media/importMedia';
+import { toast } from '../../components/ui/toastStore';
 
 /** Live edits (slider drags) update without undo steps; releasing creates ONE undo step. */
 function useLive() {
@@ -28,14 +36,19 @@ export function Inspector() {
   const found = project && id ? findClip(project, id) : null;
   if (!project) return null;
   return (
-    <div className="scrollbar-thin h-full overflow-y-auto p-4 text-ink-200">
-      {!found ? <ProjectProps project={project} /> : <ClipProps clip={found.clip} project={project} />}
+    <div className="scrollbar-thin h-full overflow-y-auto text-ink-200">
+      {!found ? <div className="p-4"><ProjectProps project={project} /></div> : <ClipProps key={found.clip.id} clip={found.clip} project={project} locked={found.track.locked} />}
     </div>
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return <section className="mb-5 space-y-3 border-b border-ink-800 pb-5 last:border-0"><h3 className="text-xs font-semibold uppercase tracking-wider text-ink-400">{title}</h3>{children}</section>;
+export function Section({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
+  return (
+    <section className="space-y-3 border-b border-ink-800/80 px-4 py-4 last:border-0">
+      <div className="flex items-center justify-between"><h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-400">{title}</h3>{action}</div>
+      {children}
+    </section>
+  );
 }
 
 function ProjectProps({ project }: { project: Project }) {
@@ -43,57 +56,88 @@ function ProjectProps({ project }: { project: Project }) {
   return (
     <>
       <h2 className="mb-4 text-sm font-semibold text-ink-100">Project</h2>
-      <Section title="Format">
-        <p className="text-sm">{project.settings.width} × {project.settings.height} · {project.settings.fps} fps</p>
-        <p className="text-xs text-ink-500">{project.assets.length} media files · {project.tracks.reduce((n, t) => n + t.clips.length, 0)} clips</p>
-      </Section>
-      <Section title="Background">
-        <label className="flex items-center justify-between text-xs">Background colour
-          <input type="color" value={project.settings.background} onChange={(e) => live((p) => ({ ...p, settings: { ...p.settings, background: e.target.value } }))} onBlur={commit} className="h-8 w-12 cursor-pointer rounded border-0 bg-transparent" />
+      <div className="space-y-4">
+        <div className="rounded-xl border border-ink-800 bg-ink-850/60 p-3">
+          <p className="text-sm text-ink-100">{project.settings.width} × {project.settings.height} · {project.settings.fps} fps</p>
+          <p className="mt-1 text-xs text-ink-500">{project.assets.filter((a) => a.kind !== 'lut').length} media files · {project.tracks.reduce((n, t) => n + t.clips.length, 0)} clips · {project.tracks.length} tracks</p>
+        </div>
+        <label className="flex items-center justify-between text-xs text-ink-300">Background colour
+          <input type="color" aria-label="Background colour" value={project.settings.background} onChange={(e) => live((p) => ({ ...p, settings: { ...p.settings, background: e.target.value } }))} onBlur={commit} className="h-8 w-12 cursor-pointer rounded border-0 bg-transparent" />
         </label>
-      </Section>
-      <p className="rounded-lg bg-ink-850 p-3 text-xs text-ink-400">Select a clip on the timeline to edit it. Tip: press S to split at the playhead.</p>
+        <p className="rounded-xl bg-ink-850 p-3 text-xs leading-relaxed text-ink-400">Select a clip on the timeline to edit it. Press <kbd className="kbd">S</kbd> to split at the playhead, <kbd className="kbd">Space</kbd> to play.</p>
+      </div>
     </>
   );
 }
 
-function ClipProps({ clip, project }: { clip: Clip; project: Project }) {
-  const label = clip.type === 'text' ? 'Text' : clip.type === 'video' ? 'Video clip' : 'Audio clip';
+type ClipTab = 'edit' | 'color' | 'animate' | 'audio' | 'style';
+
+function ClipProps({ clip, project, locked }: { clip: Clip; project: Project; locked: boolean }) {
+  const label = { text: 'Text', video: 'Video clip', audio: 'Audio clip', image: 'Image' }[clip.type];
   const asset = clip.type !== 'text' ? project.assets.find((a) => a.id === clip.assetId) : undefined;
+  const tabs: { id: ClipTab; label: string }[] = clip.type === 'audio'
+    ? [{ id: 'audio', label: 'Audio' }]
+    : clip.type === 'text'
+      ? [{ id: 'style', label: 'Text' }, { id: 'animate', label: 'Animate' }]
+      : clip.type === 'image'
+        ? [{ id: 'edit', label: 'Edit' }, { id: 'color', label: 'Color' }, { id: 'animate', label: 'Animate' }]
+        : [{ id: 'edit', label: 'Edit' }, { id: 'color', label: 'Color' }, { id: 'animate', label: 'Animate' }, { id: 'audio', label: 'Audio' }];
+  const [tab, setTab] = useState<ClipTab>(tabs[0].id);
+  const active = tabs.some((t) => t.id === tab) ? tab : tabs[0].id;
   return (
     <>
-      <h2 className="text-sm font-semibold text-ink-100">{label}</h2>
-      <p className="mb-4 truncate text-xs text-ink-500">{asset?.name ?? ''} · {formatTime(clipDuration(clip), true, project.settings.fps)} long</p>
-      {clip.type === 'text' && <TextProps clip={clip} />}
-      {clip.type === 'video' && <VideoProps clip={clip} />}
-      {clip.type !== 'text' && <AudioProps clip={clip} hasAudio={!!asset?.hasAudio} />}
+      <div className="px-4 pt-4">
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-ink-100">{label}{locked && <span className="inline-flex items-center gap-1 rounded-md bg-ink-800 px-1.5 py-0.5 text-[10px] font-medium text-ink-300"><Lock size={10} /> Locked track</span>}</h2>
+        <p className="mb-3 truncate text-xs text-ink-500">{asset?.name ?? ''}{asset ? ' · ' : ''}{formatTime(clipDuration(clip), true, project.settings.fps)} long</p>
+        {tabs.length > 1 && <Tabs label="Clip properties" tabs={tabs} value={active} onChange={setTab} />}
+      </div>
+      <fieldset disabled={locked} className="min-w-0 disabled:opacity-50">
+        {clip.type === 'text' && active === 'style' && <TextProps clip={clip} />}
+        {(clip.type === 'video' || clip.type === 'image') && active === 'edit' && <VisualEdit clip={clip} />}
+        {(clip.type === 'video' || clip.type === 'image') && active === 'color' && <ColorProps clip={clip} project={project} />}
+        {clip.type !== 'audio' && active === 'animate' && <AnimateProps clip={clip} />}
+        {(clip.type === 'video' || clip.type === 'audio') && active === 'audio' && <AudioProps clip={clip} hasAudio={!!asset?.hasAudio} />}
+      </fieldset>
     </>
   );
 }
 
-function VideoProps({ clip }: { clip: VideoClip }) {
+/* ---------------------------------------------------------------- edit (video + image) */
+
+function VisualEdit({ clip }: { clip: VisualClip }) {
   const { live, commit } = useLive();
   const mode = useSettings((s) => s.mode);
   const apply = useEditor((s) => s.apply);
-  const adj = (patch: Partial<VideoClip['adjustments']>) => live((p) => updateClip<VideoClip>(p, clip.id, { adjustments: { ...clip.adjustments, ...patch } }));
-  const tf = (patch: Partial<VideoClip['transform']>) => live((p) => updateClip<VideoClip>(p, clip.id, { transform: { ...clip.transform, ...patch } }));
+  const tf = (patch: Partial<VideoClip['transform']>) => live((p) => updateClip<VisualClip>(p, clip.id, { transform: { ...clip.transform, ...patch } }));
   const crop = (patch: Partial<VideoClip['transform']['crop']>) => tf({ crop: { ...clip.transform.crop, ...patch } });
   const adv = mode === 'advanced';
   return (
     <>
-      <Section title="Speed">
-        <Slider label="Playback speed" value={clip.speed} min={0.25} max={4} step={0.05} format={(v) => `${v.toFixed(2)}x`} onChange={(v) => live((p) => setSpeed(p, clip.id, v))} onCommit={commit} />
-      </Section>
-      <Section title="Transform">
-        <Slider label="Scale" value={clip.transform.scale} min={0.1} max={4} step={0.01} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => tf({ scale: v })} onCommit={commit} />
+      {clip.type === 'video' && (
+        <Section title="Speed">
+          <Slider label="Playback speed" value={clip.speed} min={0.25} max={4} step={0.05} format={(v) => `${v.toFixed(2)}x`} onChange={(v) => live((p) => setSpeed(p, clip.id, v))} onCommit={commit} />
+          <label className="flex items-center justify-between text-xs text-ink-300">Keep audio pitch
+            <input type="checkbox" checked={clip.preservePitch !== false} onChange={(e) => apply((p) => updateClip<VideoClip>(p, clip.id, { preservePitch: e.target.checked }))} />
+          </label>
+        </Section>
+      )}
+      {clip.type === 'image' && (
+        <Section title="Duration">
+          <Slider label="Duration" value={clip.duration} min={0.2} max={60} step={0.1} unit="s" onChange={(v) => live((p) => updateClip<ImageClip>(p, clip.id, { duration: v }))} onCommit={commit} />
+        </Section>
+      )}
+      <Section title="Transform" action={<button className="text-[11px] text-ink-400 hover:text-white" onClick={() => apply((p) => updateClip<VisualClip>(p, clip.id, { transform: defaultTransform(), keyframes: {} }))}>Reset</button>}>
+        <Slider label="Scale" value={clip.transform.scale} min={0.05} max={4} step={0.01} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => tf({ scale: v })} onCommit={commit} />
         <Slider label="Position X" value={clip.transform.x} min={-2000} max={2000} onChange={(v) => tf({ x: v })} onCommit={commit} unit="px" />
         <Slider label="Position Y" value={clip.transform.y} min={-2000} max={2000} onChange={(v) => tf({ y: v })} onCommit={commit} unit="px" />
+        <Slider label="Rotation" value={clip.transform.angle} min={-180} max={180} step={0.5} unit="°" onChange={(v) => tf({ angle: v })} onCommit={commit} />
+        <Slider label="Opacity" value={clip.transform.opacity} min={0} max={1} step={0.01} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => tf({ opacity: v })} onCommit={commit} />
         <div className="flex gap-2">
-          <IconBtn label="Rotate left" onClick={() => apply((p) => updateClip<VideoClip>(p, clip.id, { transform: { ...clip.transform, rotation: (((clip.transform.rotation + 270) % 360) as VideoClip['transform']['rotation']) } }))}><RotateCcw size={16} /></IconBtn>
-          <IconBtn label="Rotate right" onClick={() => apply((p) => updateClip<VideoClip>(p, clip.id, { transform: { ...clip.transform, rotation: (((clip.transform.rotation + 90) % 360) as VideoClip['transform']['rotation']) } }))}><RotateCw size={16} /></IconBtn>
-          <IconBtn label="Flip horizontally" active={clip.transform.flipH} onClick={() => apply((p) => updateClip<VideoClip>(p, clip.id, { transform: { ...clip.transform, flipH: !clip.transform.flipH } }))}><FlipHorizontal size={16} /></IconBtn>
-          <button className="ml-auto text-xs text-ink-400 hover:text-white" onClick={() => apply((p) => updateClip<VideoClip>(p, clip.id, { transform: defaultTransform() }))}>Reset</button>
+          <IconBtn label="Rotate left" onClick={() => apply((p) => updateClip<VisualClip>(p, clip.id, { transform: { ...clip.transform, rotation: (((clip.transform.rotation + 270) % 360) as VideoClip['transform']['rotation']) } }))}><RotateCcw size={16} /></IconBtn>
+          <IconBtn label="Rotate right" onClick={() => apply((p) => updateClip<VisualClip>(p, clip.id, { transform: { ...clip.transform, rotation: (((clip.transform.rotation + 90) % 360) as VideoClip['transform']['rotation']) } }))}><RotateCw size={16} /></IconBtn>
+          <IconBtn label="Flip horizontally" active={clip.transform.flipH} onClick={() => apply((p) => updateClip<VisualClip>(p, clip.id, { transform: { ...clip.transform, flipH: !clip.transform.flipH } }))}><FlipHorizontal size={16} /></IconBtn>
         </div>
+        {Object.keys(clip.keyframes).length > 0 && <p className="rounded-lg bg-ember-500/10 px-2 py-1.5 text-[11px] text-ember-300">This clip has keyframes; animated values are edited in the Animate tab.</p>}
       </Section>
       <Section title="Crop">
         <Slider label="Left" value={clip.transform.crop.left} min={0} max={0.45} step={0.005} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => crop({ left: v })} onCommit={commit} />
@@ -103,19 +147,213 @@ function VideoProps({ clip }: { clip: VideoClip }) {
           <Slider label="Bottom" value={clip.transform.crop.bottom} min={0} max={0.45} step={0.005} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => crop({ bottom: v })} onCommit={commit} />
         </>}
       </Section>
-      <Section title="Adjust">
-        <Slider label="Brightness" value={clip.adjustments.brightness} min={-100} max={100} onChange={(v) => adj({ brightness: v })} onCommit={commit} />
-        <Slider label="Contrast" value={clip.adjustments.contrast} min={-100} max={100} onChange={(v) => adj({ contrast: v })} onCommit={commit} />
-        <Slider label="Saturation" value={clip.adjustments.saturation} min={-100} max={100} onChange={(v) => adj({ saturation: v })} onCommit={commit} />
-        {adv && <>
-          <Slider label="Exposure" value={clip.adjustments.exposure} min={-100} max={100} onChange={(v) => adj({ exposure: v })} onCommit={commit} />
-          <Slider label="Blur" value={clip.adjustments.blur} min={0} max={20} step={0.5} unit="px" onChange={(v) => adj({ blur: v })} onCommit={commit} />
-        </>}
-        <button className="text-xs text-ink-400 hover:text-white" onClick={() => apply((p) => updateClip<VideoClip>(p, clip.id, { adjustments: { ...defaultAdjustments(), filter: clip.adjustments.filter } }))}>Reset adjustments</button>
-      </Section>
     </>
   );
 }
+
+/* ---------------------------------------------------------------- color */
+
+function ColorProps({ clip, project }: { clip: VisualClip; project: Project }) {
+  const { live, commit } = useLive();
+  const apply = useEditor((s) => s.apply);
+  const engine = useEngine();
+  const mode = useSettings((s) => s.mode);
+  const lutInput = useRef<HTMLInputElement>(null);
+  const a = clip.adjustments;
+  const adj = (patch: Partial<VideoClip['adjustments']>) => live((p) => updateClip<VisualClip>(p, clip.id, { adjustments: { ...clip.adjustments, ...patch } }));
+  const luts = project.assets.filter((x) => x.kind === 'lut');
+  const gpu = engine.gradingAvailable;
+  const onLut = async (f: File | undefined) => {
+    if (!f) return;
+    try {
+      const asset = await importLutFile(project.id, f);
+      apply((p) => updateClip<VisualClip>({ ...p, assets: [...p.assets, asset] }, clip.id, { adjustments: { ...clip.adjustments, lutAssetId: asset.id, lutIntensity: 1 } }));
+      toast.success(`LUT "${asset.name}" applied`);
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'Could not read this LUT.'); }
+  };
+  return (
+    <>
+      <Section title="Basic" action={<button className="text-[11px] text-ink-400 hover:text-white" onClick={() => apply((p) => updateClip<VisualClip>(p, clip.id, { adjustments: { ...defaultAdjustments(), filter: a.filter } }))}>Reset all</button>}>
+        <Slider label="Exposure" value={a.exposure} min={-100} max={100} onChange={(v) => adj({ exposure: v })} onCommit={commit} />
+        <Slider label="Brightness" value={a.brightness} min={-100} max={100} onChange={(v) => adj({ brightness: v })} onCommit={commit} />
+        <Slider label="Contrast" value={a.contrast} min={-100} max={100} onChange={(v) => adj({ contrast: v })} onCommit={commit} />
+        <Slider label="Saturation" value={a.saturation} min={-100} max={100} onChange={(v) => adj({ saturation: v })} onCommit={commit} />
+        {mode === 'advanced' && <Slider label="Blur" value={a.blur} min={0} max={20} step={0.5} unit="px" onChange={(v) => adj({ blur: v })} onCommit={commit} />}
+      </Section>
+      {!gpu ? (
+        <Section title="Grading"><p className="text-xs text-ink-500">Temperature, curves and LUTs need WebGL2, which this browser does not provide.</p></Section>
+      ) : (
+        <>
+          <Section title="White balance & tone">
+            {engine.gradingMode === 'cpu' && <p className="text-[11px] text-ink-500">WebGL2 isn't available here, so grading runs on the processor. Preview may be slower.</p>}
+            <Slider label="Temperature" value={a.temperature} min={-100} max={100} onChange={(v) => adj({ temperature: v })} onCommit={commit} />
+            <Slider label="Tint" value={a.tint} min={-100} max={100} onChange={(v) => adj({ tint: v })} onCommit={commit} />
+            <Slider label="Highlights" value={a.highlights} min={-100} max={100} onChange={(v) => adj({ highlights: v })} onCommit={commit} />
+            <Slider label="Shadows" value={a.shadows} min={-100} max={100} onChange={(v) => adj({ shadows: v })} onCommit={commit} />
+            <Slider label="Vignette" value={a.vignette} min={0} max={100} onChange={(v) => adj({ vignette: v })} onCommit={commit} />
+          </Section>
+          <Section title="RGB channels">
+            <Slider label="Red" value={a.red} min={-100} max={100} onChange={(v) => adj({ red: v })} onCommit={commit} />
+            <Slider label="Green" value={a.green} min={-100} max={100} onChange={(v) => adj({ green: v })} onCommit={commit} />
+            <Slider label="Blue" value={a.blue} min={-100} max={100} onChange={(v) => adj({ blue: v })} onCommit={commit} />
+          </Section>
+          <Section title="Curves" action={<button className="text-[11px] text-ink-400 hover:text-white" onClick={() => apply((p) => updateClip<VisualClip>(p, clip.id, { adjustments: { ...clip.adjustments, curves: identityCurves() } }))}>Reset</button>}>
+            <CurveEditor curves={a.curves} onChange={(c) => adj({ curves: c })} onCommit={commit} />
+          </Section>
+          <Section title="LUT (.cube)">
+            <div className="flex gap-2">
+              <select aria-label="LUT" className="field min-w-0 flex-1" value={a.lutAssetId ?? ''} onChange={(e) => apply((p) => updateClip<VisualClip>(p, clip.id, { adjustments: { ...clip.adjustments, lutAssetId: e.target.value || null } }))}>
+                <option value="">None</option>
+                {luts.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+              </select>
+              <button className="btn-icon" title="Import a .cube LUT" aria-label="Import LUT" onClick={() => lutInput.current?.click()}><Upload size={15} /></button>
+              <input ref={lutInput} type="file" accept=".cube" hidden onChange={(e) => { void onLut(e.target.files?.[0]); e.target.value = ''; }} />
+            </div>
+            {a.lutAssetId && <Slider label="LUT intensity" value={a.lutIntensity} min={0} max={1} step={0.01} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => adj({ lutIntensity: v })} onCommit={commit} />}
+          </Section>
+        </>
+      )}
+    </>
+  );
+}
+
+/* ---------------------------------------------------------------- animate */
+
+const EASES: Ease[] = ['linear', 'ease-in', 'ease-out', 'ease-in-out'];
+const TRANSITIONS: { id: TransitionType; label: string }[] = [
+  { id: 'fade', label: 'Fade' }, { id: 'dissolve', label: 'Dissolve' }, { id: 'slide-left', label: 'Slide ←' }, { id: 'slide-right', label: 'Slide →' },
+  { id: 'slide-up', label: 'Slide ↑' }, { id: 'slide-down', label: 'Slide ↓' }, { id: 'wipe', label: 'Wipe' }, { id: 'zoom', label: 'Zoom' },
+];
+
+interface PropSpec { prop: AnimProp; label: string; min: number; max: number; step: number; base: number; fmt: (v: number) => string }
+
+function propSpecs(clip: VisualClip | TextClip): PropSpec[] {
+  if (clip.type === 'text') return [
+    { prop: 'x', label: 'Position X', min: 0, max: 1, step: 0.005, base: clip.x, fmt: (v) => `${Math.round(v * 100)}%` },
+    { prop: 'y', label: 'Position Y', min: 0, max: 1, step: 0.005, base: clip.y, fmt: (v) => `${Math.round(v * 100)}%` },
+    { prop: 'scale', label: 'Scale', min: 0.1, max: 4, step: 0.01, base: clip.scale, fmt: (v) => `${Math.round(v * 100)}%` },
+    { prop: 'angle', label: 'Rotation', min: -180, max: 180, step: 0.5, base: clip.angle, fmt: (v) => `${Math.round(v)}°` },
+    { prop: 'opacity', label: 'Opacity', min: 0, max: 1, step: 0.01, base: clip.opacity, fmt: (v) => `${Math.round(v * 100)}%` },
+  ];
+  const t = clip.transform;
+  return [
+    { prop: 'x', label: 'Position X', min: -2000, max: 2000, step: 1, base: t.x, fmt: (v) => `${Math.round(v)}px` },
+    { prop: 'y', label: 'Position Y', min: -2000, max: 2000, step: 1, base: t.y, fmt: (v) => `${Math.round(v)}px` },
+    { prop: 'scale', label: 'Scale', min: 0.05, max: 4, step: 0.01, base: t.scale, fmt: (v) => `${Math.round(v * 100)}%` },
+    { prop: 'angle', label: 'Rotation', min: -180, max: 180, step: 0.5, base: t.angle, fmt: (v) => `${Math.round(v)}°` },
+    { prop: 'opacity', label: 'Opacity', min: 0, max: 1, step: 0.01, base: t.opacity, fmt: (v) => `${Math.round(v * 100)}%` },
+  ];
+}
+
+/** Write a static (non-keyframed) value back to the clip's own property. */
+function baseUpdate(clip: VisualClip | TextClip, prop: AnimProp, v: number): Partial<Clip> {
+  if (clip.type === 'text') return { [prop]: v } as Partial<TextClip>;
+  return { transform: { ...clip.transform, [prop]: v } } as Partial<VisualClip>;
+}
+
+function AnimateProps({ clip }: { clip: VisualClip | TextClip }) {
+  const { time } = usePlayback();
+  const engine = useEngine();
+  const { live, commit } = useLive();
+  const apply = useEditor((s) => s.apply);
+  const dur = clipDuration(clip);
+  const local = Math.max(0, Math.min(dur, time - clip.start));
+  const inside = time >= clip.start && time <= clip.start + dur;
+  const allTimes = [...new Set(Object.values(clip.keyframes).flatMap((l) => (l ?? []).map((k) => +k.t.toFixed(3))))].sort((a, b) => a - b);
+  const go = (dir: -1 | 1) => {
+    const target = dir < 0 ? [...allTimes].reverse().find((t) => t < local - 0.01) : allTimes.find((t) => t > local + 0.01);
+    if (target !== undefined) engine.seek(clip.start + target);
+  };
+  const setKfs = (prop: AnimProp, list: Keyframe[]): Partial<Clip> => ({ keyframes: { ...clip.keyframes, [prop]: list.length ? list : undefined } } as Partial<Clip>);
+
+  return (
+    <>
+      <Section title="Keyframes" action={
+        <div className="flex items-center gap-1">
+          <button className="btn-icon h-7 w-7" aria-label="Previous keyframe" title="Previous keyframe" onClick={() => go(-1)} disabled={!allTimes.length}><ChevronLeft size={14} /></button>
+          <span className="font-mono text-[11px] tabular-nums text-ink-400">{local.toFixed(2)}s</span>
+          <button className="btn-icon h-7 w-7" aria-label="Next keyframe" title="Next keyframe" onClick={() => go(1)} disabled={!allTimes.length}><ChevronRight size={14} /></button>
+        </div>}>
+        {!inside && <p className="rounded-lg bg-ink-850 p-2 text-[11px] text-ink-400">Move the playhead over this clip to add keyframes.</p>}
+        {propSpecs(clip).map((s) => {
+          const list = clip.keyframes[s.prop];
+          const animated = !!list?.length;
+          const value = valueAt(list, local, s.base);
+          const kf = keyframeAt(list, local);
+          const change = (v: number) => live((p) => updateClip<Clip>(p, clip.id, animated ? setKfs(s.prop, setKeyframe(list, local, v, kf?.ease)) : baseUpdate(clip, s.prop, v)));
+          return (
+            <div key={s.prop} className="space-y-1">
+              <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1"><Slider label={s.label} value={value} min={s.min} max={s.max} step={s.step} format={s.fmt} onChange={change} onCommit={commit} /></div>
+                <button
+                  disabled={!inside}
+                  aria-label={kf ? `Remove ${s.label} keyframe` : `Add ${s.label} keyframe`}
+                  title={kf ? 'Remove keyframe at playhead' : 'Add keyframe at playhead'}
+                  aria-pressed={!!kf}
+                  onClick={() => apply((p) => updateClip<Clip>(p, clip.id, setKfs(s.prop, kf ? removeKeyframe(list, local) : setKeyframe(list, local, value))))}
+                  className={`mt-4 grid h-7 w-7 place-items-center rounded-md transition-colors ${kf ? 'text-ember-400' : animated ? 'text-ember-400/60 hover:text-ember-300' : 'text-ink-500 hover:text-ink-200'} disabled:opacity-30`}>
+                  <Diamond size={14} fill={kf ? 'currentColor' : 'none'} />
+                </button>
+              </div>
+              {kf && (
+                <div className="flex items-center gap-1 pl-1">
+                  <span className="text-[10px] text-ink-500">Ease out of this key</span>
+                  <select aria-label={`${s.label} keyframe easing`} className="field h-7 flex-1 py-0 text-[11px]" value={kf.ease}
+                    onChange={(e) => apply((p) => updateClip<Clip>(p, clip.id, setKfs(s.prop, setKeyframe(list, local, kf.v, e.target.value as Ease))))}>
+                    {EASES.map((e) => <option key={e} value={e}>{e}</option>)}
+                  </select>
+                </div>
+              )}
+              {animated && !kf && <p className="pl-1 text-[10px] text-ink-500">{list!.length} keyframe{list!.length > 1 ? 's' : ''} · changing the value adds one here</p>}
+            </div>
+          );
+        })}
+        {allTimes.length > 0 && <button className="text-[11px] text-ink-400 hover:text-red-300" onClick={() => apply((p) => updateClip<Clip>(p, clip.id, { keyframes: {} } as Partial<Clip>))}>Remove all keyframes</button>}
+      </Section>
+      <TransitionProps clip={clip} />
+    </>
+  );
+}
+
+function TransitionProps({ clip }: { clip: VisualClip | TextClip }) {
+  const apply = useEditor((s) => s.apply);
+  const { live, commit } = useLive();
+  const maxD = Math.max(0.1, Math.min(3, clipDuration(clip) / 2));
+  const edit = (which: 'transitionIn' | 'transitionOut', tr: Transition | null) => apply((p) => updateClip(p, clip.id, { [which]: tr } as Partial<Clip>));
+  const row = (which: 'transitionIn' | 'transitionOut', title: string) => {
+    const tr = clip[which];
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center justify-between text-xs text-ink-300"><span>{title}</span>
+          {tr && <button className="text-ink-500 hover:text-white" aria-label={`Remove ${title.toLowerCase()}`} onClick={() => edit(which, null)}><X size={13} /></button>}
+        </div>
+        <div className="grid grid-cols-4 gap-1">
+          {TRANSITIONS.map((t) => (
+            <button key={t.id} aria-pressed={tr?.type === t.id} onClick={() => edit(which, { type: t.id, duration: tr?.duration ?? Math.min(0.6, maxD) })}
+              className={`chip ${tr?.type === t.id ? 'chip-on' : ''}`}>{t.label}</button>
+          ))}
+        </div>
+        {tr && <Slider label={`${title} duration`} value={Math.min(tr.duration, maxD)} min={0.1} max={maxD} step={0.05} unit="s"
+          onChange={(v) => live((p) => updateClip(p, clip.id, { [which]: { ...tr, duration: v } } as Partial<Clip>))} onCommit={commit} />}
+      </div>
+    );
+  };
+  return (
+    <Section title="Transitions">
+      {row('transitionIn', 'In')}
+      {row('transitionOut', 'Out')}
+      {clip.type !== 'text' && (
+        <button className="btn-secondary w-full" onClick={() => {
+          let ok = false;
+          apply((p) => { const r = addCrossDissolve(p, clip.id, 0.75); ok = !!r; return r ?? p; });
+          if (ok) toast.success('Cross dissolve added with the previous clip'); else toast.info('Place this clip right after another clip on the same track (both longer than 1 s).');
+        }}><Layers size={14} /> Cross dissolve with previous clip</button>
+      )}
+    </Section>
+  );
+}
+
+/* ---------------------------------------------------------------- audio */
 
 function AudioProps({ clip, hasAudio }: { clip: VideoClip | AudioClip; hasAudio: boolean }) {
   const { live, commit } = useLive();
@@ -124,7 +362,12 @@ function AudioProps({ clip, hasAudio }: { clip: VideoClip | AudioClip; hasAudio:
   if (clip.type === 'video' && !hasAudio) return <Section title="Audio"><p className="text-xs text-ink-500">This clip has no audio track.</p></Section>;
   return (
     <Section title="Audio">
-      {clip.type === 'audio' && <Slider label="Speed" value={clip.speed} min={0.25} max={4} step={0.05} format={(v) => `${v.toFixed(2)}x`} onChange={(v) => live((p) => setSpeed(p, clip.id, v))} onCommit={commit} />}
+      {clip.type === 'audio' && <>
+        <Slider label="Speed" value={clip.speed} min={0.25} max={4} step={0.05} format={(v) => `${v.toFixed(2)}x`} onChange={(v) => live((p) => setSpeed(p, clip.id, v))} onCommit={commit} />
+        <label className="flex items-center justify-between text-xs text-ink-300">Keep pitch when speed changes
+          <input type="checkbox" checked={clip.preservePitch !== false} onChange={(e) => apply((p) => updateClip<AudioClip>(p, clip.id, { preservePitch: e.target.checked }))} />
+        </label>
+      </>}
       <div className="flex items-end gap-2">
         <div className="flex-1"><Slider label="Volume" value={clip.volume} min={0} max={2} step={0.01} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => live((p) => updateClip(p, clip.id, { volume: v }))} onCommit={commit} /></div>
         <IconBtn label={clip.muted ? 'Unmute clip' : 'Mute clip'} active={clip.muted} onClick={() => apply((p) => updateClip(p, clip.id, { muted: !clip.muted }))}>{clip.muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</IconBtn>
@@ -135,48 +378,69 @@ function AudioProps({ clip, hasAudio }: { clip: VideoClip | AudioClip; hasAudio:
   );
 }
 
-const FONTS = ['Arial', 'Segoe UI', 'Georgia', 'Impact', 'Trebuchet MS', 'Verdana', 'Courier New', 'Times New Roman'];
+/* ---------------------------------------------------------------- text */
+
+const FONTS = ['Inter', 'Arial', 'Segoe UI', 'Georgia', 'Impact', 'Trebuchet MS', 'Verdana', 'Courier New', 'Times New Roman'];
 const ANIMS: TextAnimation[] = ['none', 'fade', 'slide-up', 'pop', 'typewriter'];
 
 function TextProps({ clip }: { clip: TextClip }) {
   const { live, commit } = useLive();
   const set = (patch: Partial<TextClip>) => live((p) => updateClip<TextClip>(p, clip.id, patch));
+  const once = (patch: Partial<TextClip>) => { set(patch); commit(); };
   return (
     <>
       <Section title="Content">
         <textarea aria-label="Text" value={clip.text} maxLength={500} rows={3} onChange={(e) => set({ text: sanitizeText(e.target.value) })} onBlur={commit}
-          className="w-full rounded-lg border border-ink-700 bg-ink-850 p-2 text-sm text-ink-100 outline-none focus:border-ember-500" />
-        <Slider label="Duration" value={clip.duration} min={0.2} max={30} step={0.1} unit="s" onChange={(v) => set({ duration: v })} onCommit={commit} />
+          className="field w-full resize-y" />
+        <Slider label="Duration" value={clip.duration} min={0.2} max={60} step={0.1} unit="s" onChange={(v) => set({ duration: v })} onCommit={commit} />
       </Section>
-      <Section title="Style">
-        <select aria-label="Font" className="w-full rounded-lg border border-ink-700 bg-ink-850 p-2 text-sm" value={clip.fontFamily} onChange={(e) => { set({ fontFamily: e.target.value }); commit(); }}>
+      <Section title="Font">
+        <select aria-label="Font" className="field w-full" value={clip.fontFamily} onChange={(e) => once({ fontFamily: e.target.value })}>
           {FONTS.map((f) => <option key={f} value={f} style={{ fontFamily: f }}>{f}</option>)}
         </select>
-        <Slider label="Size" value={clip.fontSize} min={16} max={240} onChange={(v) => set({ fontSize: v })} onCommit={commit} unit="px" />
-        <div className="flex items-center gap-3 text-xs">
-          <label className="flex items-center gap-2">Colour <input type="color" value={clip.color} onChange={(e) => set({ color: e.target.value })} onBlur={commit} className="h-7 w-10 rounded bg-transparent" /></label>
-          <label className="flex items-center gap-2">Box
-            <input type="checkbox" checked={!!clip.background} onChange={(e) => { set({ background: e.target.checked ? 'rgba(0,0,0,0.6)' : '' }); commit(); }} />
+        <Slider label="Size" value={clip.fontSize} min={12} max={300} onChange={(v) => set({ fontSize: v })} onCommit={commit} unit="px" />
+        <Slider label="Weight" value={clip.weight} min={100} max={900} step={100} onChange={(v) => set({ weight: v, bold: v >= 600 })} onCommit={commit} />
+        <div className="flex items-center gap-3 text-xs text-ink-300">
+          <label className="flex items-center gap-2">Colour <input type="color" aria-label="Text colour" value={clip.color} onChange={(e) => set({ color: e.target.value })} onBlur={commit} className="h-7 w-10 rounded bg-transparent" /></label>
+          <label className="flex items-center gap-2">Italic <input type="checkbox" checked={clip.italic} onChange={(e) => once({ italic: e.target.checked })} /></label>
+        </div>
+        <div className="grid grid-cols-3 gap-1" role="group" aria-label="Alignment">
+          {(['left', 'center', 'right'] as const).map((a) => <button key={a} onClick={() => once({ align: a })} aria-pressed={clip.align === a} className={`chip capitalize ${clip.align === a ? 'chip-on' : ''}`}>{a}</button>)}
+        </div>
+      </Section>
+      <Section title="Outline, shadow & background">
+        <div className="flex items-center gap-3 text-xs text-ink-300">
+          <label className="flex items-center gap-2">Outline <input type="color" aria-label="Outline colour" value={clip.outlineColor} onChange={(e) => set({ outlineColor: e.target.value })} onBlur={commit} className="h-7 w-10 rounded bg-transparent" /></label>
+          <label className="flex items-center gap-2">Shadow <input type="checkbox" checked={clip.shadow} onChange={(e) => once({ shadow: e.target.checked })} /></label>
+          <label className="flex items-center gap-2">Box <input type="checkbox" checked={!!clip.background} onChange={(e) => once({ background: e.target.checked ? 'rgba(0,0,0,0.6)' : '' })} /></label>
+        </div>
+        <Slider label="Outline width" value={clip.outlineWidth} min={0} max={20} step={0.5} unit="px" onChange={(v) => set({ outlineWidth: v })} onCommit={commit} />
+        {clip.background && (
+          <label className="flex items-center justify-between text-xs text-ink-300">Box colour
+            <input type="color" aria-label="Box colour" value={rgbaToHex(clip.background)} onChange={(e) => set({ background: hexToRgba(e.target.value, 0.75) })} onBlur={commit} className="h-7 w-10 rounded bg-transparent" />
           </label>
-          <label className="flex items-center gap-2">Bold <input type="checkbox" checked={clip.bold} onChange={(e) => { set({ bold: e.target.checked }); commit(); }} /></label>
-        </div>
-        <div className="flex gap-1" role="group" aria-label="Alignment">
-          {(['left', 'center', 'right'] as const).map((a) => <button key={a} onClick={() => { set({ align: a }); commit(); }} aria-pressed={clip.align === a} className={`flex-1 rounded-md py-1 text-xs capitalize ${clip.align === a ? 'bg-ink-700 text-white' : 'bg-ink-850 text-ink-400'}`}>{a}</button>)}
-        </div>
+        )}
       </Section>
-      <Section title="Position">
-        <Slider label="Horizontal" value={clip.x} min={0} max={1} step={0.005} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => set({ x: v })} onCommit={commit} />
-        <Slider label="Vertical" value={clip.y} min={0} max={1} step={0.005} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => set({ y: v })} onCommit={commit} />
-      </Section>
-      <Section title="Animation">
+      <Section title="Built-in animation">
         <div className="grid grid-cols-3 gap-1">
-          {ANIMS.map((a) => <button key={a} onClick={() => { set({ animation: a }); commit(); }} aria-pressed={clip.animation === a} className={`rounded-md py-1.5 text-xs capitalize ${clip.animation === a ? 'bg-ember-500 text-ink-950' : 'bg-ink-850 text-ink-300'}`}>{a.replace('-', ' ')}</button>)}
+          {ANIMS.map((a) => <button key={a} onClick={() => once({ animation: a })} aria-pressed={clip.animation === a} className={`chip capitalize ${clip.animation === a ? 'chip-on' : ''}`}>{a.replace('-', ' ')}</button>)}
         </div>
+        <p className="text-[11px] text-ink-500">Position, rotation and opacity (also keyframes) are in the Animate tab.</p>
       </Section>
     </>
   );
 }
 
+function rgbaToHex(c: string) {
+  const m = c.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  if (!m) return c.startsWith('#') ? c.slice(0, 7) : '#000000';
+  return `#${[m[1], m[2], m[3]].map((x) => Number(x).toString(16).padStart(2, '0')).join('')}`;
+}
+function hexToRgba(h: string, a: number) {
+  const n = parseInt(h.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
 function IconBtn({ label, onClick, children, active = false }: { label: string; onClick: () => void; children: React.ReactNode; active?: boolean }) {
-  return <button title={label} aria-label={label} aria-pressed={active} onClick={onClick} className={`rounded-lg p-2 ${active ? 'bg-ember-500 text-ink-950' : 'bg-ink-850 text-ink-200 hover:bg-ink-800'}`}>{children}</button>;
+  return <button title={label} aria-label={label} aria-pressed={active} onClick={onClick} className={`grid h-9 w-9 place-items-center rounded-lg transition-colors ${active ? 'bg-ember-500 text-ink-950' : 'bg-ink-850 text-ink-200 hover:bg-ink-800'}`}>{children}</button>;
 }

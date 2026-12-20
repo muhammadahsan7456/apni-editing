@@ -1,10 +1,14 @@
 import { useRef, useState } from 'react';
-import { Film, Music2, Type, Palette, Wand2, Upload, Plus, Trash2, Loader2, Sparkles } from 'lucide-react';
-import type { MediaAsset, Project, VideoClip, FilterPreset, TextClip } from '../../types/project';
+import { Film, Music2, Type, Palette, Wand2, Upload, Plus, Trash2, Loader2, Sparkles, Sticker as StickerIcon, Image as ImageIcon, AudioWaveform, ScanLine, Captions } from 'lucide-react';
+import type { MediaAsset, Project, VideoClip, FilterPreset, TextClip, VisualClip, AudioClip } from '../../types/project';
 import { useEditor, useProject } from '../../stores/editorStore';
-import { addAssetClip, findClip, removeAsset, updateClip } from '../../engine/timeline';
-import { buildFilter } from '../../engine/render';
-import { ACCEPT } from '../../services/media';
+import { findClip, placeAsset, removeAsset, removeSourceRanges, setSpeed, splitAtTimes, updateClip } from '../../engine/timeline';
+import { analyse } from '../../services/analysis';
+import { getMedia } from '../../services/storage';
+import { Slider } from '../../components/ui/Slider';
+import { buildFilter, FILTER_PRESETS } from '../../engine/render';
+import { ACCEPT_AUDIO, ACCEPT_IMAGE, ACCEPT_VIDEO } from '../../services/media';
+import { STICKERS, stickerDataUrl, stickerToPng } from '../stickers/stickers';
 import { importIntoProject } from '../media/importMedia';
 import { formatBytes, formatTime } from '../../utils/format';
 import { toast } from '../../components/ui/toastStore';
@@ -13,24 +17,27 @@ import { ComingSoonBadge } from '../../components/ui/ComingSoon';
 import { useEngine } from './context';
 import { addText } from './actions';
 
-type Tab = 'media' | 'audio' | 'text' | 'filters' | 'effects';
+type Tab = 'media' | 'audio' | 'text' | 'stickers' | 'filters' | 'effects' | 'smart';
 const TABS: { id: Tab; label: string; icon: typeof Film }[] = [
   { id: 'media', label: 'Media', icon: Film },
   { id: 'audio', label: 'Audio', icon: Music2 },
   { id: 'text', label: 'Text', icon: Type },
+  { id: 'stickers', label: 'Stickers', icon: StickerIcon },
   { id: 'filters', label: 'Filters', icon: Palette },
   { id: 'effects', label: 'Effects', icon: Wand2 },
+  { id: 'smart', label: 'Smart', icon: Sparkles },
 ];
 
 export function LeftPanel() {
   const [tab, setTab] = useState<Tab>('media');
   return (
     <div className="flex h-full min-h-0">
-      <nav className="flex w-16 shrink-0 flex-col gap-1 border-r border-ink-800 py-2" aria-label="Editor tools">
+      <nav className="flex w-[68px] shrink-0 flex-col gap-0.5 border-r border-ink-800 bg-ink-950/40 py-2" aria-label="Editor tools">
         {TABS.map(({ id, label, icon: Icon }) => (
           <button key={id} onClick={() => setTab(id)} aria-pressed={tab === id}
-            className={`mx-1.5 flex flex-col items-center gap-1 rounded-lg py-2 text-[10px] ${tab === id ? 'bg-ink-800 text-ember-400' : 'text-ink-400 hover:text-white'}`}>
-            <Icon size={18} />{label}
+            className={`relative mx-1.5 flex flex-col items-center gap-1 rounded-lg py-2 text-[10px] font-medium transition-colors ${tab === id ? 'bg-ink-800 text-white' : 'text-ink-400 hover:bg-ink-850 hover:text-ink-100'}`}>
+            {tab === id && <span className="absolute inset-y-2 -left-1.5 w-0.5 rounded-full bg-ember-500" aria-hidden />}
+            <Icon size={18} className={tab === id ? 'text-ember-400' : ''} />{label}
           </button>
         ))}
       </nav>
@@ -38,14 +45,18 @@ export function LeftPanel() {
         {tab === 'media' && <MediaTab kind="video" />}
         {tab === 'audio' && <MediaTab kind="audio" />}
         {tab === 'text' && <TextTab />}
+        {tab === 'stickers' && <StickersTab />}
         {tab === 'filters' && <FiltersTab />}
         {tab === 'effects' && <EffectsTab />}
+        {tab === 'smart' && <SmartTab />}
       </div>
     </div>
   );
 }
 
+
 function MediaTab({ kind }: { kind: 'video' | 'audio' }) {
+  const engine = useEngine();
   const project = useProject();
   const apply = useEditor((s) => s.apply);
   const input = useRef<HTMLInputElement>(null);
@@ -53,7 +64,7 @@ function MediaTab({ kind }: { kind: 'video' | 'audio' }) {
   const [toDelete, setToDelete] = useState<MediaAsset | null>(null);
   const [drag, setDrag] = useState(false);
   if (!project) return null;
-  const assets = project.assets.filter((a) => a.kind === kind);
+  const assets = project.assets.filter((a) => (kind === 'video' ? a.kind === 'video' || a.kind === 'image' : a.kind === 'audio'));
 
   const doImport = async (files: File[]) => {
     if (!files.length) return;
@@ -62,9 +73,10 @@ function MediaTab({ kind }: { kind: 'video' | 'audio' }) {
     setBusy(null);
     if (r.added.length) {
       // merge only the new assets + clips into the latest state (user may have edited meanwhile)
+      const at = engine.currentTime;
       apply((p) => {
         let np: Project = { ...p, assets: [...p.assets, ...r.added], thumbnail: p.thumbnail ?? r.project.thumbnail };
-        for (const a of r.added) np = addAssetClip(np, a).project;
+        for (const a of r.added) np = placeAsset(np, a, at);
         return np;
       });
       toast.success(`Imported ${r.added.length} file${r.added.length > 1 ? 's' : ''}`);
@@ -82,27 +94,27 @@ function MediaTab({ kind }: { kind: 'video' | 'audio' }) {
       <button disabled={!!busy} onClick={() => input.current?.click()}
         className="flex w-full flex-col items-center gap-1 rounded-xl border border-dashed border-ink-600 p-4 text-sm text-ink-300 hover:border-ember-500 hover:text-white disabled:opacity-60">
         {busy ? <Loader2 className="animate-spin" size={20} /> : <Upload size={20} />}
-        <span className="text-center">{busy ?? (kind === 'video' ? 'Import video' : 'Import audio')}</span>
+        <span className="text-center">{busy ?? (kind === 'video' ? 'Import video or images' : 'Import audio')}</span>
         {!busy && <span className="text-[11px] text-ink-500">or drop files here</span>}
       </button>
-      <input ref={input} type="file" multiple hidden accept={kind === 'video' ? ACCEPT.split(',').filter((x) => /video|mp4|m4v|mov|webm|mkv/.test(x)).join(',') : ACCEPT.split(',').filter((x) => /audio|mp3|wav|ogg|oga|m4a|aac|flac/.test(x)).join(',')}
+      <input ref={input} type="file" multiple hidden accept={kind === 'video' ? `${ACCEPT_VIDEO},${ACCEPT_IMAGE}` : ACCEPT_AUDIO}
         onChange={(e) => { doImport(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
       <ul className="mt-3 space-y-2">
         {assets.map((a) => (
           <li key={a.id} className="group flex items-center gap-2 rounded-lg bg-ink-850 p-2">
             <div className="flex h-10 w-16 shrink-0 items-center justify-center overflow-hidden rounded bg-ink-950">
-              {a.thumbnail ? <img src={a.thumbnail} alt="" className="h-full w-full object-cover" /> : <Music2 size={16} className="text-lagoon-400" />}
+              {a.thumbnail ? <img src={a.thumbnail} alt="" className={`h-full w-full ${a.kind === 'image' ? 'object-contain' : 'object-cover'}`} /> : <Music2 size={16} className="text-lagoon-400" />}
             </div>
             <div className="min-w-0 flex-1">
               <p className="truncate text-xs text-ink-100" title={a.name}>{a.name}</p>
-              <p className="text-[10px] text-ink-500">{formatTime(a.duration)} · {formatBytes(a.size)}{a.width ? ` · ${a.width}×${a.height}` : ''}</p>
+              <p className="flex items-center gap-1 text-[10px] text-ink-500">{a.kind === 'image' ? <><ImageIcon size={10} /> Image</> : formatTime(a.duration)} · {formatBytes(a.size)}{a.width ? ` · ${a.width}×${a.height}` : ''}</p>
             </div>
-            <button title="Add to timeline" aria-label={`Add ${a.name} to timeline`} className="rounded p-1 text-ink-400 hover:bg-ink-700 hover:text-white" onClick={() => apply((p) => addAssetClip(p, a).project)}><Plus size={16} /></button>
+            <button title="Add to timeline" aria-label={`Add ${a.name} to timeline`} className="rounded p-1 text-ink-400 hover:bg-ink-700 hover:text-white" onClick={() => apply((p) => placeAsset(p, a, engine.currentTime))}><Plus size={16} /></button>
             <button title="Remove from project" aria-label={`Remove ${a.name}`} className="rounded p-1 text-ink-500 hover:bg-ink-700 hover:text-red-400" onClick={() => setToDelete(a)}><Trash2 size={14} /></button>
           </li>
         ))}
       </ul>
-      {!assets.length && !busy && <p className="mt-4 text-center text-xs text-ink-500">{kind === 'video' ? 'No videos yet.' : 'Add background music or a voice-over.'}</p>}
+      {!assets.length && !busy && <p className="mt-4 text-center text-xs text-ink-500">{kind === 'video' ? 'No media yet. MP4, MOV, WebM, PNG, JPG and WebP are supported.' : 'Add background music or a voice-over.'}</p>}
       <ConfirmDialog open={!!toDelete} onClose={() => setToDelete(null)} title="Remove media?" confirmLabel="Remove"
         message={`"${toDelete?.name}" and every clip that uses it will be removed from this project (you can undo). Your original file is not affected.`}
         onConfirm={() => { if (toDelete) apply((p) => removeAsset(p, toDelete.id)); }} />
@@ -111,10 +123,14 @@ function MediaTab({ kind }: { kind: 'video' | 'audio' }) {
 }
 
 const TEXT_PRESETS: { name: string; preset: Partial<TextClip> }[] = [
-  { name: 'Title', preset: { text: 'Big Title', fontSize: 120, bold: true, y: 0.45, animation: 'pop', fontFamily: 'Impact' } },
-  { name: 'Subtitle', preset: { text: 'Subtitle text', fontSize: 64, bold: false, y: 0.85, animation: 'fade', background: 'rgba(0,0,0,0.55)' } },
-  { name: 'Caption', preset: { text: 'Caption goes here', fontSize: 58, bold: true, y: 0.75, animation: 'typewriter', color: '#ffe14d' } },
-  { name: 'Lower third', preset: { text: 'Name Surname\nRole', fontSize: 54, bold: true, x: 0.06, y: 0.82, align: 'left', animation: 'slide-up', background: 'rgba(255,107,61,0.9)' } },
+  { name: 'Title', preset: { text: 'Big Title', fontSize: 120, bold: true, weight: 900, y: 0.45, animation: 'pop', fontFamily: 'Impact' } },
+  { name: 'Clean title', preset: { text: 'Clean Title', fontSize: 96, bold: false, weight: 300, y: 0.5, animation: 'fade', fontFamily: 'Segoe UI', shadow: false } },
+  { name: 'Outlined', preset: { text: 'OUTLINED', fontSize: 110, bold: true, weight: 800, y: 0.5, animation: 'pop', outlineWidth: 6, outlineColor: '#0c0e14', color: '#ffb547', shadow: false } },
+  { name: 'Subtitle', preset: { text: 'Subtitle text', fontSize: 56, bold: false, weight: 500, y: 0.88, animation: 'none', background: 'rgba(0,0,0,0.6)', shadow: false } },
+  { name: 'Caption', preset: { text: 'Caption goes here', fontSize: 64, bold: true, weight: 800, y: 0.75, animation: 'typewriter', color: '#ffe14d', outlineWidth: 4, outlineColor: '#000000' } },
+  { name: 'Lower third', preset: { text: 'Name Surname\nRole', fontSize: 52, bold: true, weight: 700, x: 0.06, y: 0.82, align: 'left', animation: 'slide-up', background: 'rgba(255,107,61,0.92)', shadow: false } },
+  { name: 'Lower third (dark)', preset: { text: 'Speaker Name\nTitle · Company', fontSize: 46, bold: false, weight: 600, x: 0.06, y: 0.84, align: 'left', animation: 'fade', background: 'rgba(12,14,20,0.85)', shadow: false, transitionIn: { type: 'slide-right', duration: 0.5 }, transitionOut: { type: 'fade', duration: 0.4 } } },
+  { name: 'Quote', preset: { text: '“Your quote here”', fontSize: 72, bold: false, weight: 400, italic: true, fontFamily: 'Georgia', y: 0.5, animation: 'fade' } },
 ];
 
 function TextTab() {
@@ -126,45 +142,45 @@ function TextTab() {
       <div className="grid grid-cols-2 gap-2">
         {TEXT_PRESETS.map((t) => (
           <button key={t.name} onClick={() => addText(engine, t.preset)} className="flex h-20 flex-col items-center justify-center rounded-lg bg-ink-850 text-ink-100 hover:ring-1 hover:ring-ember-500">
-            <span style={{ fontFamily: t.preset.fontFamily, fontWeight: t.preset.bold ? 700 : 400, color: t.preset.color }} className="text-base">{t.name}</span>
+            <span style={{ fontFamily: t.preset.fontFamily, fontWeight: t.preset.weight ?? (t.preset.bold ? 700 : 400), fontStyle: t.preset.italic ? 'italic' : undefined, color: t.preset.color, WebkitTextStroke: t.preset.outlineWidth ? `1px ${t.preset.outlineColor}` : undefined }} className="text-base">{t.name}</span>
             <span className="text-[10px] text-ink-500">{t.preset.animation}</span>
           </button>
         ))}
       </div>
       <div className="mt-6 rounded-lg border border-ink-800 p-3 text-xs text-ink-400">
         <div className="mb-1 flex items-center gap-2 font-medium text-ink-200"><Sparkles size={14} className="text-saffron-400" /> Auto subtitles <ComingSoonBadge /></div>
-        On-device speech-to-text is in development.
+        On-device speech-to-text is planned. Until then, use the Subtitle preset and type your captions.
       </div>
     </div>
   );
 }
 
-function useSelectedVideo(): VideoClip | null {
+function useSelectedVisual(): VisualClip | null {
   const project = useProject();
   const id = useEditor((s) => s.selectedClipId);
   if (!project || !id) return null;
   const f = findClip(project, id);
-  return f?.clip.type === 'video' ? f.clip : null;
+  return f?.clip.type === 'video' || f?.clip.type === 'image' ? f.clip : null;
 }
 
-const FILTERS: FilterPreset[] = ['none', 'mono', 'sepia', 'warm', 'cool', 'vivid', 'fade'];
+const FILTERS: FilterPreset[] = [...FILTER_PRESETS];
 
 function FiltersTab() {
-  const clip = useSelectedVideo();
+  const clip = useSelectedVisual();
   const project = useProject();
   const apply = useEditor((s) => s.apply);
   const thumb = clip ? project?.assets.find((a) => a.id === clip.assetId)?.thumbnail : undefined;
-  if (!clip) return <Hint title="Filters" text="Select a video clip on the timeline to apply a look." />;
+  if (!clip) return <Hint title="Filters" text="Select a video or image clip on the timeline to apply a look." />;
   return (
     <div>
       <h2 className="mb-3 text-sm font-semibold text-ink-100">Filters</h2>
       <div className="grid grid-cols-2 gap-2">
         {FILTERS.map((f) => (
-          <button key={f} onClick={() => apply((p) => updateClip<VideoClip>(p, clip.id, { adjustments: { ...clip.adjustments, filter: f } }))}
+          <button key={f} onClick={() => apply((p) => updateClip<VisualClip>(p, clip.id, { adjustments: { ...clip.adjustments, filter: f } }))}
             aria-pressed={clip.adjustments.filter === f}
             className={`overflow-hidden rounded-lg bg-ink-850 text-left ${clip.adjustments.filter === f ? 'ring-2 ring-ember-500' : ''}`}>
             <div className="aspect-video bg-ink-950">{thumb && <img src={thumb} alt="" className="h-full w-full object-cover" style={{ filter: buildFilter({ ...clip.adjustments, blur: 0, brightness: 0, contrast: 0, saturation: 0, exposure: 0, filter: f }) }} />}</div>
-            <span className="block px-2 py-1 text-xs capitalize text-ink-200">{f === 'none' ? 'Original' : f}</span>
+            <span className="block px-2 py-1 text-xs capitalize text-ink-200">{f === 'none' ? 'Original' : f.replace('-', ' & ')}</span>
           </button>
         ))}
       </div>
@@ -178,32 +194,171 @@ function EffectsTab() {
   const apply = useEditor((s) => s.apply);
   const f = project && id ? findClip(project, id) : null;
   const clip = f?.clip;
-  if (!clip || clip.type === 'text') return <Hint title="Effects" text="Select a video or audio clip to add speed, fade and blur effects." />;
-  const set = (patch: Partial<VideoClip>) => apply((p) => updateClip(p, clip.id, patch));
-  const btn = (active: boolean) => `rounded-lg px-2 py-2 text-xs ${active ? 'bg-ember-500 text-ink-950' : 'bg-ink-850 text-ink-200 hover:bg-ink-800'}`;
+  if (!clip || clip.type === 'text') return <Hint title="Effects" text="Select a video, image or audio clip for speed, fades and blur. Transitions and keyframes are in the Animate tab on the right." />;
+  const btn = (active: boolean) => `chip h-9 ${active ? 'chip-on' : ''}`;
+  const timed = clip.type === 'video' || clip.type === 'audio' ? clip as VideoClip | AudioClip : null;
+  const visual = clip.type === 'video' || clip.type === 'image' ? clip as VisualClip : null;
   return (
     <div className="space-y-5">
       <h2 className="text-sm font-semibold text-ink-100">Effects</h2>
-      <div>
-        <p className="label">Speed</p>
-        <div className="grid grid-cols-4 gap-1.5">{[0.25, 0.5, 1, 1.5, 2, 3, 4].map((s) => <button key={s} className={btn(clip.speed === s)} onClick={() => set({ speed: s })}>{s}x</button>)}</div>
-      </div>
-      <div>
-        <p className="label">Fade</p>
-        <div className="grid grid-cols-2 gap-1.5">
-          <button className={btn(clip.fadeIn > 0)} onClick={() => set({ fadeIn: clip.fadeIn > 0 ? 0 : 1 })}>Fade in audio</button>
-          <button className={btn(clip.fadeOut > 0)} onClick={() => set({ fadeOut: clip.fadeOut > 0 ? 0 : 1 })}>Fade out audio</button>
-        </div>
-      </div>
-      {clip.type === 'video' && (
+      {timed && (
         <div>
-          <p className="label">Blur</p>
-          <div className="grid grid-cols-4 gap-1.5">{[0, 2, 6, 12].map((b) => <button key={b} className={btn(clip.adjustments.blur === b)} onClick={() => set({ adjustments: { ...clip.adjustments, blur: b } })}>{b === 0 ? 'Off' : `${b}px`}</button>)}</div>
+          <p className="label">Speed</p>
+          <div className="grid grid-cols-4 gap-1.5">{[0.25, 0.5, 1, 1.5, 2, 3, 4].map((s) => <button key={s} className={btn(timed.speed === s)} aria-pressed={timed.speed === s} onClick={() => apply((p) => setSpeed(p, clip.id, s))}>{s}x</button>)}</div>
+          <p className="mt-1.5 text-[10px] text-ink-500">Below 1x = slow motion. Audio keeps its pitch (change in the Audio tab).</p>
         </div>
       )}
+      {timed && (
+        <div>
+          <p className="label">Audio fade</p>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button className={btn(timed.fadeIn > 0)} aria-pressed={timed.fadeIn > 0} onClick={() => apply((p) => updateClip(p, clip.id, { fadeIn: timed.fadeIn > 0 ? 0 : 1 }))}>Fade in audio</button>
+            <button className={btn(timed.fadeOut > 0)} aria-pressed={timed.fadeOut > 0} onClick={() => apply((p) => updateClip(p, clip.id, { fadeOut: timed.fadeOut > 0 ? 0 : 1 }))}>Fade out audio</button>
+          </div>
+        </div>
+      )}
+      {visual && (
+        <div>
+          <p className="label">Video fade</p>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button className={btn(visual.transitionIn?.type === 'fade')} aria-pressed={visual.transitionIn?.type === 'fade'} onClick={() => apply((p) => updateClip<VisualClip>(p, clip.id, { transitionIn: visual.transitionIn?.type === 'fade' ? null : { type: 'fade', duration: 0.6 } }))}>Fade in picture</button>
+            <button className={btn(visual.transitionOut?.type === 'fade')} aria-pressed={visual.transitionOut?.type === 'fade'} onClick={() => apply((p) => updateClip<VisualClip>(p, clip.id, { transitionOut: visual.transitionOut?.type === 'fade' ? null : { type: 'fade', duration: 0.6 } }))}>Fade out picture</button>
+          </div>
+        </div>
+      )}
+      {visual && (
+        <div>
+          <p className="label">Blur</p>
+          <div className="grid grid-cols-4 gap-1.5">{[0, 2, 6, 12].map((b) => <button key={b} className={btn(visual.adjustments.blur === b)} aria-pressed={visual.adjustments.blur === b} onClick={() => apply((p) => updateClip<VisualClip>(p, clip.id, { adjustments: { ...visual.adjustments, blur: b } }))}>{b === 0 ? 'Off' : `${b}px`}</button>)}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StickersTab() {
+  const engine = useEngine();
+  const apply = useEditor((s) => s.apply);
+  const [busy, setBusy] = useState<string | null>(null);
+  const add = async (id: string) => {
+    const st = STICKERS.find((x) => x.id === id)!;
+    setBusy(id);
+    try {
+      const file = await stickerToPng(st);
+      const cur = useEditor.getState().history!.present;
+      const r = await importIntoProject(cur, [file]);
+      if (r.errors.length) throw new Error(r.errors[0]);
+      const asset = { ...r.added[0], name: `${st.name} (sticker)` };
+      const at = engine.currentTime;
+      apply((p) => placeAsset({ ...p, assets: [...p.assets, asset] }, asset, at));
+      toast.success(`${st.name} added at the playhead`);
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'Could not add the sticker.'); }
+    setBusy(null);
+  };
+  return (
+    <div>
+      <h2 className="mb-1 text-sm font-semibold text-ink-100">Stickers</h2>
+      <p className="mb-3 text-xs text-ink-500">Added on the Overlay track at the playhead. Resize, rotate and animate them on the right.</p>
+      <div className="grid grid-cols-3 gap-2">
+        {STICKERS.map((st) => (
+          <button key={st.id} onClick={() => add(st.id)} disabled={!!busy} aria-label={`Add ${st.name} sticker`} data-tip={st.name}
+            className="grid aspect-square place-items-center rounded-xl border border-ink-800 bg-ink-850 p-2 transition hover:border-ember-500/60 hover:bg-ink-800 disabled:opacity-50">
+            {busy === st.id ? <Loader2 className="animate-spin text-ink-400" size={18} /> : <img src={stickerDataUrl(st)} alt="" className="max-h-full max-w-full" />}
+          </button>
+        ))}
+      </div>
+      <p className="mt-4 text-[11px] text-ink-500">Your own PNG or WebP stickers with transparency can be imported in the Media tab.</p>
+    </div>
+  );
+}
+
+function SmartTab() {
+  const project = useProject();
+  const id = useEditor((s) => s.selectedClipId);
+  const apply = useEditor((s) => s.apply);
+  const [db, setDb] = useState(-40);
+  const [minSil, setMinSil] = useState(0.6);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [silences, setSilences] = useState<{ clipId: string; ranges: [number, number][]; total: number } | null>(null);
+  const [cuts, setCuts] = useState<{ clipId: string; times: number[] } | null>(null);
+  const f = project && id ? findClip(project, id) : null;
+  const clip = f && (f.clip.type === 'video' || f.clip.type === 'audio') ? f.clip as VideoClip | AudioClip : null;
+  const asset = clip ? project?.assets.find((a) => a.id === clip.assetId) : undefined;
+  const run = async (kind: 'silence' | 'scenes') => {
+    if (!clip) return;
+    const blob = await getMedia(clip.assetId);
+    if (!blob) { toast.error('The media file for this clip is missing.'); return; }
+    setBusy(kind === 'silence' ? 'Listening for silences… 0%' : 'Looking for scene cuts… 0%');
+    try {
+      if (kind === 'silence') {
+        const job = analyse<'silence'>({ type: 'silence', blob, from: clip.in, to: clip.out, thresholdDb: db, minSilence: minSil, padding: 0.1 }, (v) => setBusy(`Listening for silences… ${Math.round(v * 100)}%`));
+        const r = await job.promise;
+        setSilences({ clipId: clip.id, ranges: r.ranges, total: r.total });
+      } else {
+        const job = analyse<'scenes'>({ type: 'scenes', blob, from: clip.in, to: clip.out, sensitivity: 0.5 }, (v) => setBusy(`Looking for scene cuts… ${Math.round(v * 100)}%`));
+        const r = await job.promise;
+        setCuts({ clipId: clip.id, times: r.cuts });
+      }
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'Analysis failed.'); }
+    setBusy(null);
+  };
+  const sil = silences && clip && silences.clipId === clip.id ? silences : null;
+  const sc = cuts && clip && cuts.clipId === clip.id ? cuts : null;
+  return (
+    <div className="space-y-5">
+      <div>
+        <h2 className="text-sm font-semibold text-ink-100">Smart tools</h2>
+        <p className="mt-1 text-xs text-ink-500">Runs on your device. Nothing is uploaded.</p>
+      </div>
+      {!clip ? <p className="rounded-lg bg-ink-850 p-4 text-center text-xs text-ink-400">Select a video or audio clip to analyse it.</p> : (
+        <>
+          <div className="card space-y-3 p-3">
+            <div className="flex items-center gap-2 text-sm font-medium text-ink-100"><AudioWaveform size={16} className="text-lagoon-400" /> Remove silences</div>
+            {asset && !asset.hasAudio ? <p className="text-xs text-ink-500">This clip has no audio.</p> : <>
+              <Slider label="Silence below" value={db} min={-60} max={-20} step={1} unit=" dB" onChange={setDb} />
+              <Slider label="Shortest silence" value={minSil} min={0.3} max={3} step={0.1} unit=" s" onChange={setMinSil} />
+              <button className="btn-secondary w-full" disabled={!!busy} onClick={() => run('silence')}>{busy?.startsWith('Listening') ? <><Loader2 size={14} className="animate-spin" /> {busy}</> : 'Find silences'}</button>
+              {sil && (sil.ranges.length === 0 ? <p className="text-xs text-ink-400">No silences found with these settings.</p> : (
+                <div className="space-y-2">
+                  <p className="text-xs text-ink-300">Found {sil.ranges.length} silent part{sil.ranges.length > 1 ? 's' : ''} · {sil.total.toFixed(1)} s in total.</p>
+                  <button className="btn-secondary w-full border-ember-500/60" onClick={() => {
+                    let removed = 0;
+                    apply((p) => { const r = removeSourceRanges(p, sil.clipId, sil.ranges); removed = r.removed; return r.project; });
+                    setSilences(null);
+                    toast.success(`Removed ${removed.toFixed(1)} s of silence. Press Ctrl+Z to undo.`);
+                  }}>Remove {sil.ranges.length} silent part{sil.ranges.length > 1 ? 's' : ''}</button>
+                </div>
+              ))}
+            </>}
+          </div>
+          {clip.type === 'video' && (
+            <div className="card space-y-3 p-3">
+              <div className="flex items-center gap-2 text-sm font-medium text-ink-100"><ScanLine size={16} className="text-violet-clip" /> Scene detection</div>
+              <button className="btn-secondary w-full" disabled={!!busy} onClick={() => run('scenes')}>{busy?.startsWith('Looking') ? <><Loader2 size={14} className="animate-spin" /> {busy}</> : 'Find scene cuts'}</button>
+              {sc && (sc.times.length === 0 ? <p className="text-xs text-ink-400">No scene changes found.</p> : (
+                <div className="space-y-2">
+                  <p className="text-xs text-ink-300">Found {sc.times.length} cut{sc.times.length > 1 ? 's' : ''}: {sc.times.map((t) => formatTime(t)).join(', ')}</p>
+                  <button className="btn-secondary w-full border-ember-500/60" onClick={() => {
+                    let n = 0;
+                    apply((p) => {
+                      const fc = findClip(p, sc.clipId);
+                      if (!fc || fc.clip.type !== 'video') return p;
+                      const c = fc.clip;
+                      const r = splitAtTimes(p, c.id, sc.times.map((t) => c.start + (t - c.in) / c.speed));
+                      n = r.count; return r.project;
+                    });
+                    setCuts(null);
+                    toast.success(`Split into ${n + 1} clips.`);
+                  }}>Split at {sc.times.length} cut{sc.times.length > 1 ? 's' : ''}</button>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
       <div className="rounded-lg border border-ink-800 p-3 text-xs text-ink-400">
-        <div className="mb-1 flex items-center gap-2 font-medium text-ink-200">Transitions & keyframes <ComingSoonBadge label="Planned" /></div>
-        Cross-dissolves and keyframe animation are on the roadmap.
+        <div className="mb-1 flex items-center gap-2 font-medium text-ink-200"><Captions size={14} className="text-saffron-400" /> Auto subtitles & background removal <ComingSoonBadge label="Planned" /></div>
+        These need an on-device AI model (about 40–150 MB download). They are planned and will always ask before downloading anything.
       </div>
     </div>
   );
