@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.0 — 2026-12-20 — Creative tools
+Added (completed and tested in Chromium + Firefox on Linux, see QA_REPORT)
+- Image layers: import PNG/JPEG/WebP (magic-byte check, 50 MB / 8192 px limits). Images go on an Overlay track on top of video (or the main track for a photo-only project), default 5 s, resizable/rotatable/opacity.
+- Stickers: 9 original built-in stickers (Star, Heart, Arrow, Speech bubble, NEW badge, Highlight circle, Sparkle, Check, Subscribe button).
+- Keyframes for position X/Y, scale, rotation and opacity on video, image and text clips; linear / ease-in / ease-out / ease-in-out; keyframe markers on the timeline.
+- Transitions: fade, dissolve, slide (4 directions) and wipe, in and out, with duration; one-click cross dissolve between neighbouring clips.
+- Colour grading: temperature, tint, highlights, shadows, red/green/blue, tone curves (master + RGB), vignette, .cube LUT import (up to 65³, broken files rejected with a message) with intensity, and new looks (Noir, Golden hour, Teal & orange, Vintage). Runs on the GPU (WebGL2) with an identical CPU fallback; the export uses the same code so it matches the preview.
+- Text: weight, italic, outline, shadow, rotation, scale, opacity; presets Clean, Outlined, Lower third (dark), Quote.
+- Tracks: lock (clips can be selected but not moved, trimmed or deleted) and solo.
+- Speed: pitch-preserving option (WSOLA time-stretch) for audio and video sound, up to 10-minute clips.
+- Export: 720p, 1080p, 1440p, 4K (2160p) when the browser can encode it (buttons are disabled otherwise); 24/25/30/50/60 fps; four quality levels or exact Mbps; codec choice (H.264, HEVC, VP9, AV1; AAC, Opus) with unsupported options marked.
+- Smart tools (local, no AI model, nothing uploaded): silence detection + one-step removal with ripple; scene-cut detection + split at cuts.
+Changed
+- Inspector reorganised into tabs (Edit, Color, Animate, Audio, Style); duplicate speed buttons removed from the Inspector (they stay in Effects).
+- Project format version 2; version 1 projects are migrated automatically when opened.
+Planned (not built)
+- Auto subtitles and background removal (need an on-device AI model; will ask before downloading), accounts and cloud sync, Safari support.
+
 ## 0.1.1 — 2026-12-20 — QA audit
 Fixed
 - Firefox: New project / import hung on the storage-persistence prompt.

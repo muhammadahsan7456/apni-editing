@@ -1,3 +1,26 @@
+# QA Report — v0.2.0 addendum (2026-12-20)
+
+Environment: same Linux arm64 sandbox, Chromium 161 + Firefox 162 headless (no GPU). Not tested: Windows Chrome/Edge, Safari, real phones.
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | ✅ 0 errors |
+| `npm run lint` | ✅ 0 warnings, 0 errors |
+| `npm test` (Vitest) | ✅ 37/37 (18 at v0.1.1; new: keyframes, transitions, image clips, LUT parse + CPU sampling, curves, WSOLA 2×/0.5×, migration v1→v2, silence ripple, multi-split) |
+| `npm run build` | ✅ |
+| `npm audit` | ✅ 0 vulnerabilities |
+| Playwright, Chromium desktop + Pixel 7 + Firefox (excluding the 60 MB perf test) | ✅ 73 passed, 0 failed (5.0 min) — baseline v0.1.1 was 58 |
+
+New e2e tests (`tests/e2e/v02-features.spec.ts`, both Chromium and Firefox): image layer on Overlay track + opacity + undo + export pixel check; keyframed position (preview + exported frame); fade/dissolve transitions + cross dissolve (export duration and first frame black); temperature, broken + valid .cube LUT, export vs preview pixel match; text weight/outline/rotation + lower-third; stickers, track lock and solo; export fps, 4K probe, pitch after 2× speed; silence removal and scene detection on a synthetic clip.
+
+Measured: 4K (2160p) H.264 encoding reported as supported by Chromium (probe only, no 4K export run). Pitch after 2× with "keep pitch": 660.5 Hz for a 660 Hz source tone (without it, the pitch doubles).
+
+Findings fixed during v0.2: colour processor failed to initialise (LUT texture created before the GL context was stored); Firefox headless has no WebGL → added a CPU fallback with identical maths; dashboard-imported images landed on the main track instead of the Overlay track; 1×1 ffmpeg crop failed in the test helper (test fix).
+
+Known limits: grading on the CPU path is slower (1080p preview may stutter); pitch-preserving stretch is limited to 10-minute clips; smart tools analyse one clip at a time; AAC and HEVC are not encodable in Linux test browsers (Opus/H.264 used).
+
+---
+
 # QA Report — Apni Editing v0.1.1
 
 Date: 2026-12-20 · Auditor: Hark (automated + scripted browser testing)

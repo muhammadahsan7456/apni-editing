@@ -11,14 +11,13 @@ Status legend: ✅ Completed and tested · 🟡 Implemented but not fully tested
 | 4 | Media import (validation, metadata, thumbnails, waveforms), preview player | ✅ |
 | 5 | Timeline (multi-track, drag move, trim handles, snapping, zoom, playhead), split, delete, duplicate, reorder, speed, text overlays, audio volume/fades, undo/redo | ✅ all e2e-tested in Chromium + Firefox (v0.1.1) |
 | 6 | Export worker, 720p/1080p presets, progress, cancel, errors, download | ✅ (see TESTING_STRATEGY for results) |
-| 7 | Keyframes, transitions (cross-dissolve), color curves/LUTs, image & sticker layers, 4K, audio ducking | ⏳ |
-| 8 | AI: auto subtitles (Whisper via transformers.js / whisper.cpp WASM), silence removal (energy-based VAD, no model needed), scene detection | ⏳ next — silence removal is the cheapest first win |
+| 7 | Keyframes, transitions (fade/dissolve/slide/wipe + cross-dissolve), colour curves/LUTs/temperature/tint/HSL-style controls, image & sticker layers, track lock/solo, 4K/1440p export, fps/bitrate/codec choice, pitch-preserving speed (v0.2.0) | ✅ e2e-tested in Chromium + Firefox (Linux) · 🟡 4K export only probed, not run · ⏳ audio ducking, multi-select, reverse |
+| 8 | Smart tools: silence removal and scene detection (local, no model) | ✅ (v0.2.0) |
+| 8b | AI: auto subtitles (Whisper via transformers.js, on-device, asks before ~40–150 MB model download), background removal | ⏳ planned |
 | 9 | QA audit v0.1.1: feature suite, Firefox, security, 60 MB performance test, 7 bugs + 2 perf fixes | ✅ (see QA_REPORT) · ⏳ Windows Chrome/Edge, Safari, real phones, accessibility |
 | 10 | Hosting on a free static host (Cloudflare Pages / Netlify / GitHub Pages), custom domain later | ⏳ |
 
 ## Next session — start here
-1. Owner: `git pull`, `npm ci`, `npm run dev`; test with real phone footage (H.264/HEVC, 1–5 min) in Chrome **and** Edge; confirm the export dialog shows **AVC + AAC**; note export time.
-2. Owner (optional): `npx playwright install chromium` then `npm run test:e2e` on Windows.
-3. Implement **silence removal** (Phase 8, no model download).
-4. Add clip **transitions** and **keyframes** (Phase 7).
-5. Add OPFS storage path for files > 1 GB.
+1. Owner: get v0.2.0 (`git clone`/`git pull`), `npm ci`, `npm run dev`; try images, stickers, keyframes, transitions, colour + a real .cube LUT, Smart tools on real phone footage in Chrome **and** Edge. Report anything odd.
+2. Owner: try a 4K export on Windows Chrome (the 4K button is enabled only if the browser can encode it).
+3. Next build items: auto subtitles (on-device Whisper, opt-in download), multi-select on the timeline, audio ducking, OPFS storage for files > 1 GB, dashboard redesign.
