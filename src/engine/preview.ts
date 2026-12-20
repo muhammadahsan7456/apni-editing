@@ -1,0 +1,212 @@
+/**
+ * Real-time preview engine. Uses the browser's native media pipeline (HTMLVideoElement /
+ * HTMLAudioElement, hardware decoded) routed through Web Audio for gain, and composites
+ * frames with the same drawFrame() used by the exporter.
+ */
+import type { AudioClip, Project, VideoClip } from '../types/project';
+import { drawFrame } from './render';
+import { clipGainAt, isActiveAt, projectDuration, sourceTime } from './timeline';
+
+type MediaEl = HTMLVideoElement | HTMLAudioElement;
+
+interface ClipPlayer { el: MediaEl; gain: GainNode | null; assetId: string }
+
+export class PreviewEngine {
+  private project: Project | null = null;
+  private canvas: HTMLCanvasElement | null = null;
+  private players = new Map<string, ClipPlayer>();
+  private urls = new Map<string, string>();
+  private audioCtx: AudioContext | null = null;
+  private raf = 0;
+  private playing = false;
+  private time = 0;
+  private wallStart = 0;
+  private timeStart = 0;
+  private listeners = new Set<(t: number, playing: boolean) => void>();
+  private resolveBlob: (assetId: string) => Promise<Blob | undefined>;
+  constructor(resolveBlob: (assetId: string) => Promise<Blob | undefined>) { this.resolveBlob = resolveBlob; }
+
+  attach(canvas: HTMLCanvasElement | null) {
+    this.canvas = canvas;
+    this.render();
+  }
+
+  subscribe(fn: (t: number, playing: boolean) => void) {
+    this.listeners.add(fn);
+    return () => { this.listeners.delete(fn); };
+  }
+
+  private emit() { for (const l of this.listeners) l(this.time, this.playing); }
+
+  get currentTime() { return this.time; }
+  get isPlaying() { return this.playing; }
+
+  async setProject(p: Project) {
+    this.project = p;
+    // create players for new clips, drop removed ones
+    const live = new Set<string>();
+    for (const tr of p.tracks) for (const c of tr.clips) {
+      if (c.type === 'text') continue;
+      live.add(c.id);
+      const existing = this.players.get(c.id);
+      if (!existing || existing.assetId !== c.assetId) {
+        if (existing) this.disposePlayer(c.id);
+        await this.createPlayer(c);
+      }
+    }
+    for (const id of [...this.players.keys()]) if (!live.has(id)) this.disposePlayer(id);
+    if (!this.playing) this.syncPaused();
+    this.render();
+  }
+
+  private async urlFor(assetId: string) {
+    let u = this.urls.get(assetId);
+    if (!u) {
+      const blob = await this.resolveBlob(assetId);
+      if (!blob) return null;
+      u = URL.createObjectURL(blob);
+      this.urls.set(assetId, u);
+    }
+    return u;
+  }
+
+  private async createPlayer(c: VideoClip | AudioClip) {
+    const url = await this.urlFor(c.assetId);
+    if (!url) return;
+    const el = c.type === 'video' ? document.createElement('video') : document.createElement('audio');
+    el.preload = 'auto';
+    el.crossOrigin = 'anonymous';
+    if (el instanceof HTMLVideoElement) el.playsInline = true;
+    el.src = url;
+    el.addEventListener('seeked', () => { if (!this.playing) this.render(); });
+    el.addEventListener('loadeddata', () => { if (!this.playing) { this.syncPaused(); this.render(); } });
+    this.players.set(c.id, { el, gain: null, assetId: c.assetId });
+  }
+
+  private ensureAudioGraph(p: ClipPlayer) {
+    if (p.gain) return;
+    if (!this.audioCtx) this.audioCtx = new AudioContext();
+    try {
+      const srcNode = this.audioCtx.createMediaElementSource(p.el);
+      p.gain = this.audioCtx.createGain();
+      srcNode.connect(p.gain).connect(this.audioCtx.destination);
+    } catch {
+      /* element already connected */
+    }
+  }
+
+  private disposePlayer(id: string) {
+    const p = this.players.get(id);
+    if (!p) return;
+    p.el.pause();
+    p.el.removeAttribute('src');
+    p.el.load();
+    p.gain?.disconnect();
+    this.players.delete(id);
+  }
+
+  duration() { return this.project ? projectDuration(this.project) : 0; }
+
+  async play() {
+    if (!this.project) return;
+    if (this.time >= this.duration() - 0.05) this.time = 0;
+    if (!this.audioCtx) this.audioCtx = new AudioContext();
+    await this.audioCtx.resume().catch(() => {});
+    for (const p of this.players.values()) this.ensureAudioGraph(p);
+    this.playing = true;
+    this.wallStart = performance.now();
+    this.timeStart = this.time;
+    this.loop();
+    this.emit();
+  }
+
+  pause() {
+    this.playing = false;
+    cancelAnimationFrame(this.raf);
+    for (const p of this.players.values()) p.el.pause();
+    this.emit();
+  }
+
+  toggle() { return this.playing ? this.pause() : this.play(); }
+
+  seek(t: number) {
+    this.time = Math.max(0, Math.min(t, this.duration()));
+    if (this.playing) { this.wallStart = performance.now(); this.timeStart = this.time; this.syncPlaying(true); }
+    else this.syncPaused();
+    this.render();
+    this.emit();
+  }
+
+  private loop = () => {
+    if (!this.playing) return;
+    this.time = this.timeStart + (performance.now() - this.wallStart) / 1000;
+    const d = this.duration();
+    if (this.time >= d) { this.time = d; this.pause(); this.render(); return; }
+    this.syncPlaying(false);
+    this.render();
+    this.emit();
+    this.raf = requestAnimationFrame(this.loop);
+  };
+
+  private clipsWithTracks() {
+    const out: { clip: VideoClip | AudioClip; trackMuted: boolean; trackHidden: boolean }[] = [];
+    if (!this.project) return out;
+    for (const tr of this.project.tracks) for (const c of tr.clips) {
+      if (c.type !== 'text') out.push({ clip: c, trackMuted: tr.muted, trackHidden: tr.hidden });
+    }
+    return out;
+  }
+
+  private syncPlaying(force: boolean) {
+    for (const { clip, trackMuted, trackHidden } of this.clipsWithTracks()) {
+      const p = this.players.get(clip.id);
+      if (!p) continue;
+      const active = isActiveAt(clip, this.time);
+      if (!active) { if (!p.el.paused) p.el.pause(); continue; }
+      const want = sourceTime(clip, this.time);
+      if (p.el.playbackRate !== clip.speed) p.el.playbackRate = clip.speed;
+      const muted = trackMuted || (clip.type === 'video' && trackHidden);
+      const g = muted ? 0 : clipGainAt(clip, this.time);
+      if (p.gain) p.gain.gain.value = g; else p.el.volume = Math.min(1, g);
+      if (force || p.el.paused || Math.abs(p.el.currentTime - want) > 0.3) {
+        p.el.currentTime = want;
+      }
+      if (p.el.paused) p.el.play().catch(() => {});
+    }
+  }
+
+  private syncPaused() {
+    for (const { clip } of this.clipsWithTracks()) {
+      const p = this.players.get(clip.id);
+      if (!p) continue;
+      if (isActiveAt(clip, this.time) && clip.type === 'video') {
+        const want = sourceTime(clip, this.time);
+        if (Math.abs(p.el.currentTime - want) > 0.01) p.el.currentTime = want;
+      }
+    }
+  }
+
+  render() {
+    const canvas = this.canvas;
+    const project = this.project;
+    if (!canvas || !project) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const { width: W, height: H } = canvas;
+    drawFrame(ctx, W, H, project, this.time, (clip) => {
+      const p = this.players.get(clip.id);
+      const v = p?.el as HTMLVideoElement | undefined;
+      if (!v || v.readyState < 2 || !v.videoWidth) return null;
+      return { image: v, width: v.videoWidth, height: v.videoHeight };
+    });
+  }
+
+  destroy() {
+    this.pause();
+    for (const id of [...this.players.keys()]) this.disposePlayer(id);
+    for (const u of this.urls.values()) URL.revokeObjectURL(u);
+    this.urls.clear();
+    this.audioCtx?.close().catch(() => {});
+    this.listeners.clear();
+  }
+}

@@ -1,0 +1,56 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --color-ink-950: #07080c;
+  --color-ink-900: #0c0e14;
+  --color-ink-850: #11141c;
+  --color-ink-800: #161a24;
+  --color-ink-700: #212634;
+  --color-ink-600: #2e3445;
+  --color-ink-500: #4a5268;
+  --color-ink-400: #7a839b;
+  --color-ink-300: #a9b0c2;
+  --color-ink-200: #d3d7e2;
+  --color-ink-100: #eceef4;
+  --color-ink-50: #f7f8fb;
+  --color-ember-600: #e4512a;
+  --color-ember-500: #ff6b3d;
+  --color-ember-400: #ff8a55;
+  --color-saffron-400: #ffb547;
+  --color-lagoon-500: #14b8a6;
+  --color-lagoon-400: #2dd4bf;
+  --color-violet-clip: #7c6cf2;
+  --radius-xl2: 1.25rem;
+  --animate-rise: rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+@layer base {
+  html { -webkit-font-smoothing: antialiased; }
+  body { @apply bg-ink-50 text-ink-900 dark:bg-ink-950 dark:text-ink-100 font-sans; }
+  :focus-visible { outline: 2px solid var(--color-ember-500); outline-offset: 2px; }
+  input[type="range"] { accent-color: var(--color-ember-500); }
+  ::selection { background: color-mix(in oklab, var(--color-ember-500) 35%, transparent); }
+}
+
+@layer components {
+  .brand-gradient { background-image: linear-gradient(115deg, var(--color-ember-500), var(--color-saffron-400)); }
+  .brand-text { @apply bg-clip-text text-transparent; background-image: linear-gradient(115deg, var(--color-ember-500), var(--color-saffron-400)); }
+  .grain { background-image: radial-gradient(rgba(255,255,255,0.035) 1px, transparent 1px); background-size: 3px 3px; }
+  .panel { @apply bg-ink-900 border border-ink-800 rounded-xl; }
+  .field { @apply w-full rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm text-ink-900 outline-none transition focus:border-ember-500 dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100; }
+  .label { @apply mb-1 block text-xs font-medium uppercase tracking-wide text-ink-400; }
+  .prose-apni h2 { @apply mt-8 mb-3 text-xl font-semibold; }
+  .prose-apni p, .prose-apni li { @apply text-ink-600 dark:text-ink-300 leading-relaxed; }
+  .prose-apni ul { @apply list-disc pl-5 space-y-1; }
+}
+
+.scrollbar-thin { scrollbar-width: thin; scrollbar-color: var(--color-ink-600) transparent; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

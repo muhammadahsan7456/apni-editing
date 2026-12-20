@@ -1,0 +1,39 @@
+import { Captions, Mic, Scissors, Sparkles, ScanFace, Crop, VolumeX, Film, Wand2, Eraser, Lightbulb, Brush } from 'lucide-react';
+import { PageHeader, Section, StatusPill } from './_shared';
+
+const tools = [
+  [Captions, 'Automatic subtitles', 'Speech-to-text that runs on your device with an open-source Whisper model.', 'soon'],
+  [Film, 'Podcast to Shorts', 'Find the strongest moments in a long recording and cut them into vertical clips.', 'planned'],
+  [VolumeX, 'Silence removal', 'Detect pauses and remove them in one click.', 'soon'],
+  [Scissors, 'Scene detection', 'Split footage automatically at cuts and scene changes.', 'planned'],
+  [Lightbulb, 'Highlight detection & clip suggestions', 'Suggest the best parts of your footage.', 'planned'],
+  [Wand2, 'Video summarisation', 'Turn a long video into a short recap.', 'planned'],
+  [Eraser, 'Background removal', 'Remove or replace the background behind a person.', 'planned'],
+  [Mic, 'Audio enhancement', 'Reduce noise and even out voice levels.', 'planned'],
+  [Crop, 'Auto reframe', 'Turn landscape video into vertical while keeping the subject in frame.', 'planned'],
+  [ScanFace, 'Face tracking', 'Follow faces for reframing and effects.', 'planned'],
+  [Brush, 'Automatic caption styling', 'Animated, on-brand caption styles.', 'planned'],
+] as const;
+
+export default function AiTools() {
+  return (
+    <>
+      <PageHeader eyebrow="AI Tools" title={<>Smart tools, <span className="brand-text">on your device</span></>} intro="None of these AI tools are live yet. We're building them to run locally in your browser with open-source models, so your videos are never sent to a paid cloud AI." />
+      <Section>
+        <div className="mb-8 flex items-start gap-3 rounded-2xl border border-saffron-400/30 bg-saffron-400/5 p-5 text-sm text-ink-600 dark:text-ink-300">
+          <Sparkles className="shrink-0 text-saffron-400" size={18} />
+          Honest status: everything on this page is in development. Nothing here shows demo or fake AI results.
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {tools.map(([Icon, t, d, s]) => (
+            <div key={t} className="rounded-2xl border border-ink-200 bg-white p-6 dark:border-ink-800 dark:bg-ink-900">
+              <div className="mb-4 flex items-center justify-between"><Icon className="text-ember-500" size={22} /><StatusPill status={s} /></div>
+              <h2 className="font-semibold">{t}</h2>
+              <p className="mt-2 text-sm text-ink-500 dark:text-ink-400">{d}</p>
+            </div>
+          ))}
+        </div>
+      </Section>
+    </>
+  );
+}
