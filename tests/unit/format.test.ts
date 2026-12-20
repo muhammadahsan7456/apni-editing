@@ -32,3 +32,23 @@ describe('media MIME check', () => {
     expect(isMediaMime('application/pdf')).toBe(false);
   });
 });
+
+import { timeStretch } from '../../src/utils/timestretch';
+describe('WSOLA time-stretch', () => {
+  const sr = 16000;
+  const tone = (hz: number, secs: number) => { const a = new Float32Array(sr * secs); for (let i = 0; i < a.length; i++) a[i] = Math.sin((2 * Math.PI * hz * i) / sr) * 0.5; return a; };
+  // dominant frequency via zero crossings
+  const freq = (a: Float32Array) => { let z = 0; for (let i = 1 + 2000; i < a.length - 2000; i++) if (a[i - 1] < 0 && a[i] >= 0) z++; return z / ((a.length - 4000) / sr); };
+  it('2x speed halves duration and keeps pitch', () => {
+    const [o] = timeStretch([tone(440, 2)], 2, sr);
+    expect(o.length).toBe(16000);
+    expect(freq(o)).toBeGreaterThan(420);
+    expect(freq(o)).toBeLessThan(460);
+  });
+  it('0.5x speed doubles duration and keeps pitch', () => {
+    const [o] = timeStretch([tone(300, 1)], 0.5, sr);
+    expect(o.length).toBe(32000);
+    expect(freq(o)).toBeGreaterThan(285);
+    expect(freq(o)).toBeLessThan(315);
+  });
+});

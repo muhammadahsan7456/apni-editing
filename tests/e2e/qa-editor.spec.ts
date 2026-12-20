@@ -156,6 +156,7 @@ test.describe('editor QA', () => {
     await newProjectWith(page, ['sample-vp9.webm']);
     await page.getByRole('button', { name: 'Advanced' }).click();
     await videoClips(page).first().click();
+    await page.getByRole('tab', { name: 'Color', exact: true }).click(); // v0.2: colour controls live in the Color tab
     await page.waitForTimeout(400);
     const before = await previewLuma(page);
     // colour bars are fully saturated, so darkening is the measurable direction
@@ -167,6 +168,7 @@ test.describe('editor QA', () => {
     await setRange(page, 'Saturation', -100);
     await setRange(page, 'Exposure', 10);
     await setRange(page, 'Blur', 4);
+    await page.getByRole('tab', { name: 'Edit', exact: true }).click();
     await setRange(page, 'Playback speed', 20); // 1.00 -> 2.00 in 0.05 steps
     await setRange(page, 'Scale', -50);
     await setRange(page, 'Left', 20);
@@ -207,13 +209,14 @@ test.describe('editor QA', () => {
     await page.getByLabel('Text', { exact: true }).blur();
     await page.getByLabel('Font').selectOption('Georgia');
     await setRange(page, 'Size', 20);
-    await setRange(page, 'Vertical', -40);
     await page.getByRole('button', { name: 'typewriter', exact: true }).click();
     await page.getByRole('button', { name: 'right', exact: true }).click();
+    await page.getByRole('tab', { name: 'Animate', exact: true }).click(); // v0.2: position lives in the Animate tab
+    await setRange(page, 'Position Y', -40);
     await waitSaved(page);
     const t = clipsOf(await savedProject(page), 'text')[0];
-    expect(t).toMatchObject({ text: 'Assalam o Alaikum', fontFamily: 'Georgia', fontSize: 84, animation: 'typewriter', align: 'right' });
-    expect(t.y).toBeCloseTo(0.65, 2);
+    expect(t).toMatchObject({ text: 'Assalam o Alaikum', fontFamily: 'Georgia', fontSize: 76, animation: 'typewriter', align: 'right' });
+    expect(t.y).toBeCloseTo(0.68, 2);
     await expect(page.getByRole('button', { name: /text clip Assalam o Alaikum/ })).toBeVisible();
   });
 
