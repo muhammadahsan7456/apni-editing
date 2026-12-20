@@ -5,7 +5,6 @@ import { useEditor, useProject } from '../../stores/editorStore';
 import { addAssetClip, findClip, removeAsset, updateClip } from '../../engine/timeline';
 import { buildFilter } from '../../engine/render';
 import { ACCEPT } from '../../services/media';
-import { deleteMedia } from '../../services/storage';
 import { importIntoProject } from '../media/importMedia';
 import { formatBytes, formatTime } from '../../utils/format';
 import { toast } from '../../components/ui/toastStore';
@@ -105,8 +104,8 @@ function MediaTab({ kind }: { kind: 'video' | 'audio' }) {
       </ul>
       {!assets.length && !busy && <p className="mt-4 text-center text-xs text-ink-500">{kind === 'video' ? 'No videos yet.' : 'Add background music or a voice-over.'}</p>}
       <ConfirmDialog open={!!toDelete} onClose={() => setToDelete(null)} title="Remove media?" confirmLabel="Remove"
-        message={`"${toDelete?.name}" and every clip that uses it will be removed from this project. Your original file is not affected.`}
-        onConfirm={async () => { if (!toDelete) return; apply((p) => removeAsset(p, toDelete.id)); await deleteMedia(toDelete.id); }} />
+        message={`"${toDelete?.name}" and every clip that uses it will be removed from this project (you can undo). Your original file is not affected.`}
+        onConfirm={() => { if (toDelete) apply((p) => removeAsset(p, toDelete.id)); }} />
     </div>
   );
 }

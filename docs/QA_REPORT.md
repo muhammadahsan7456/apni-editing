@@ -1,0 +1,109 @@
+# QA Report — Apni Editing v0.1.1
+
+Date: 2026-12-20 · Auditor: Hark (automated + scripted browser testing)
+
+## 1. Where and how this was tested (read first)
+- The owner's Windows laptop (`C:\Users\hp\Desktop\Apni-Editing\apni-editing`) is **not reachable** from the audit environment. The audit ran on an identical copy of the code (GitHub `main`, commit `19b71c8`) in a Linux (arm64) sandbox.
+- Browsers used: **Chromium 161** (Playwright headless shell) and **Firefox 162** (Playwright build), both headless, software rendering, no GPU.
+- **Not tested:** Google Chrome or Microsoft Edge on Windows, Safari, any physical phone or tablet. Edge is Chromium-based, so Chromium results are a strong but **unverified** indicator for Chrome/Edge.
+- Test media are synthetic (FFmpeg colour bars + tones): VP9/Opus WebM 640×360 4 s, H.264/AAC MP4 640×360 3 s, Vorbis OGG 6 s, a fake `.mp4`, a `.txt`, and a **61 MB VP8/Opus 1080p 60 s** WebM for performance.
+
+## 2. Commands executed and results
+| # | Command | Result |
+|---|---|---|
+| 1 | `npm ci` | ✅ installed, 0 vulnerabilities |
+| 2 | `npm run typecheck` | ✅ 0 errors |
+| 3 | `npm run lint` | ✅ 0 warnings, 0 errors (68 files, 116 rules) |
+| 4 | `npm test` | ✅ 18/18 unit tests (was 17; +1 for the MIME fix) |
+| 5 | `npm run build` | ✅ success |
+| 6 | `npm audit` | ✅ 0 vulnerabilities |
+| 7 | `npx playwright test --project=desktop-chromium --project=mobile-chromium --project=desktop-firefox` | see §3 (final run) |
+
+Phase 1 found **no** type, lint, unit or build errors before changes.
+
+## 3. End-to-end tests executed (real browser, real files)
+Suites: `site.spec` (16 routes), `editor.spec` (full workflow + cancel), `qa-editor.spec` (9 feature tests, new), `security.spec` (new), `perf.spec` (new), `responsive.spec`.
+
+| Area | Test | Chromium | Firefox |
+|---|---|---|---|
+| Website | 16 routes render with zero console errors | ✅ | ✅ |
+| Import | video + audio accepted; metadata, thumbnail, 400-point waveform saved; fake MP4 rejected (header); `.txt` rejected | ✅ | ✅ (after fix B4) |
+| Import | H.264 MP4 input | ✅ decoder available | ✅ decoder available |
+| Preview | play 1.5 s → time advances, frame drawn (not black) | ✅ | ✅ (after fix B6) |
+| Timeline | mouse drag-move (+2 s, snapping), undo = 1 step, trim right edge, trim left edge, duplicate, delete, reorder, zoom | ✅ | ✅ |
+| Split | split at playhead; repeated splits | ✅ (after fix B3) | ✅ |
+| Clip tools | brightness changes preview pixels; contrast, saturation, exposure, blur, speed 2×, scale, crop L/T, rotate, flip saved | ✅ | ✅ |
+| Undo | a mouse drag on a slider = one undo step | ✅ | ✅ |
+| Text | content, font, size, vertical position, typewriter animation, alignment saved and on timeline | ✅ | ✅ |
+| Audio | volume 150 %, fade in 1.5 s, fade out 2 s, clip mute, track mute saved | ✅ | ✅ |
+| Autosave | reload after 1.5 s → edits recovered | ✅ | ✅ |
+| Media removal | remove asset → undo → clip back **and** media still stored | ✅ (after fix B2) | ✅ |
+| Export 720p | 16:9 → MP4 H.264 1280×720 + audio, 6.01 s (ffprobe) | ✅ | ✅ |
+| Export 1080p | 9:16 with 2× speed + rotation + fade → H.264 1080×1920, 180 frames, 6.01 s (ffprobe) | ✅ | ✅ |
+| Export cancel | cancel returns to form | ✅ | ✅ |
+| Security | zero requests off-origin, zero non-GET requests during import → edit → export; CSP present in build | ✅ | ✅ |
+| Mobile | Pixel 7 emulation: menu navigation, editor layout | ✅ | — |
+| Performance | 61 MB 1080p 60 s file (see §6) | ✅ | not run |
+
+**Final full run (after all fixes): 58 passed, 0 failed** — Chromium desktop 30, Pixel 7 emulation 1, Firefox 27 (perf runs in Chromium only).
+
+## 4. Failed tests during the audit (and why)
+| Failure | Cause | Resolution |
+|---|---|---|
+| Firefox: project creation stuck on "Creating project…" | **Bug B5** | fixed |
+| Firefox: `.ogg` import rejected | **Bug B4** | fixed |
+| Firefox: preview black after pause | **Bug B6** | fixed |
+| Chromium: 10 consecutive splits produced 2 clips | **Bug B3** | fixed |
+| Remove media → undo → media blob gone | **Bug B2** | fixed |
+| Brightness +60 didn't raise luma | Test design: colour bars are saturated; brightness multiplies, so they can't get brighter. Switched to −60 (darken) | test corrected, feature works |
+| Keyboard slider test expected 1 undo step | Each arrow-key press is its own step (by design); mouse drag is one step | test corrected |
+| Several "strict mode" locator errors | Test selectors too loose | tests corrected |
+
+## 5. Bugs discovered and fixes implemented
+| ID | Severity | Bug | Fix |
+|---|---|---|---|
+| B1 | Medium | In development mode (React StrictMode) the preview engine was destroyed and reused with a **closed AudioContext** → preview audio could be silent in `npm run dev`. | `PreviewEngine.destroy()` now fully resets (AudioContext, project, time) so the instance is safely reusable. |
+| B2 | High | "Remove media" deleted the file from storage immediately; **Undo** brought the clip back with no media (broken preview/export). | Removal no longer deletes the blob; orphaned media is purged when the project is next opened (`purgeOrphanMedia`). |
+| B3 | Medium | With a clip selected, pressing **S** a second time later in the clip did nothing (selection stayed on the left part). | Split targets the selected clip only if the playhead is over it, otherwise all clips under the playhead; the right-hand part becomes selected. |
+| B4 | High (Firefox) | Firefox reports `.ogg` as `application/ogg`; the MIME check rejected valid audio. | MIME check now only rejects clearly non-media types; magic bytes remain the real check. Unit test added. |
+| B5 | Critical (Firefox) | `navigator.storage.persist()` stays pending until the user answers Firefox's prompt → **New project / import hung forever**. | Persistence request is fire-and-forget. |
+| B6 | Medium | Preview could flash/stay black while a video element was seeking (seen in Firefox after pause). | Renderer keeps the last good frame while seeking and re-syncs on pause. |
+| B7 | Low | Timeline clips couldn't be dragged by touch (page scrolled instead). | `touch-action: none` on clips and ruler. |
+| P1 | Perf | Export mixed **all** audio for the whole project in memory (~23 MB per minute). | Audio is mixed in 10-second windows (constant memory). |
+| P2 | Perf | Exported MP4 was built entirely in RAM. | MP4 is streamed to disk via the Origin Private File System when available (fallback: memory). Old export files are cleaned up on the next export. |
+
+## 6. Performance (Chromium, sandbox CPU, no GPU — real laptops with hardware encoders should be faster)
+| Measure | Value |
+|---|---|
+| Import 61 MB 1080p/60 s | 1.1–2.2 s (header-only probe + thumbnail; file is not loaded into memory) |
+| JS heap after import | 10 MB |
+| 10 splits (keyboard, incl. playhead moves) | 2.8–7.9 s total (UI automation time dominates) |
+| 10 undos | 1.3 s total |
+| Playback 3 s wall clock | playhead at 3 s (real-time) |
+| Export 60 s → 720p H.264 | 42 s single run; 132 s while 3 browsers ran in parallel |
+| Output size | 20.4 MB |
+| JS heap after export / after leaving editor | 10–16 MB / 10–20 MB → **no leak observed** |
+| Cancel mid-export then export again | ✅ |
+
+## 7. Browser compatibility (measured with `VideoEncoder/AudioEncoder.isConfigSupported`)
+| Capability | Chromium 161 (Linux) | Firefox 162 (Linux) | Chrome/Edge on Windows |
+|---|---|---|---|
+| WebCodecs, OffscreenCanvas, OPFS, canvas filters | ✅ | ✅ | expected ✅ (not tested) |
+| Encode H.264 / VP9 / AV1 | ✅ / ✅ / ✅ | ✅ / ✅ / ✅ | H.264 expected ✅ |
+| Encode HEVC | ❌ | ❌ | depends on hardware |
+| Encode AAC | ❌ → app falls back to **Opus** | ❌ → Opus | expected ✅ (Windows Media Foundation) |
+| Decode H.264, VP9, AV1, AAC, Opus, Vorbis, MP3 | ✅ | ✅ | expected ✅ |
+| Mediabunny export end-to-end | ✅ | ✅ | not tested |
+| Safari | not tested | | |
+
+Limitations: Opus-in-MP4 plays in browsers, VLC and most social platforms but some older players and Windows "Films & TV" may not play the audio. On Windows Chrome/Edge the app should pick AAC automatically.
+
+## 8. Features that remain incomplete
+AI tools (all), keyframes, transitions, colour curves/LUTs, image/sticker layers, audio time-stretch (speed changes pitch), accounts/login, cloud sync, contact form backend, 4K export, Safari support.
+
+## 9. Known limitations
+- Untested on the owner's Windows Chrome/Edge and on physical mobile devices.
+- Each clip uses its own hidden `<video>` element in preview; projects with dozens of simultaneous clips may use a lot of memory.
+- Clips on the same track can overlap (no ripple/collision rules yet).
+- Undo history is in memory only (cleared on reload; the project itself is saved).
+- Clearing browser site data deletes projects.

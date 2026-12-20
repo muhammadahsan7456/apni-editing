@@ -21,3 +21,14 @@ describe('utils', () => {
       .toBe('brightness(1.200) saturate(0.000) blur(2.0px) grayscale(1)');
   });
 });
+
+import { isMediaMime } from '../../src/services/media';
+describe('media MIME check', () => {
+  it('accepts browser-specific media MIME types and rejects non-media', () => {
+    expect(isMediaMime('application/ogg')).toBe(true); // Firefox for .ogg
+    expect(isMediaMime('video/quicktime')).toBe(true);
+    expect(isMediaMime('audio/x-wav')).toBe(true);
+    expect(isMediaMime('text/plain')).toBe(false);
+    expect(isMediaMime('application/pdf')).toBe(false);
+  });
+});

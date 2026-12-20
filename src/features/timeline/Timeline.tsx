@@ -61,7 +61,7 @@ export function Timeline() {
           {/* Ruler */}
           <div className="sticky top-0 z-20 flex h-7 border-b border-ink-800 bg-ink-900">
             <div className="sticky left-0 z-30 shrink-0 border-r border-ink-800 bg-ink-900" style={{ width: HEADER_W }} />
-            <div className="relative cursor-pointer" style={{ width }}
+            <div className="relative cursor-pointer touch-none" style={{ width }}
               onPointerDown={(e) => { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); seekFromEvent(e); }}
               onPointerMove={(e) => { if (e.buttons === 1) seekFromEvent(e); }}>
               <Ruler pxPerSec={pxPerSec} width={width} />
@@ -217,7 +217,7 @@ const ClipView = memo(function ClipView({ clip, asset, pxPerSec, height, selecte
       role="button" tabIndex={0} aria-label={`${clip.type} clip ${label}`} aria-pressed={selected}
       onPointerDown={(e) => startDrag(e, 'move')}
       onKeyDown={(e) => { if (e.key === 'Enter') useEditor.getState().select(clip.id); }}
-      className={`group absolute top-1 overflow-hidden rounded-md border text-[11px] text-white shadow-sm ${color} ${selected ? 'ring-2 ring-white' : ''} cursor-grab active:cursor-grabbing`}
+      className={`group absolute top-1 overflow-hidden rounded-md border text-[11px] text-white shadow-sm ${color} ${selected ? 'ring-2 ring-white' : ''} cursor-grab touch-none active:cursor-grabbing`}
       style={{ left, width: w, height }}
     >
       {clip.type === 'video' && asset?.thumbnail && (

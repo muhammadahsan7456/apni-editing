@@ -21,7 +21,7 @@ export function presetSize(project: Project, preset: ExportPreset) {
 }
 
 export interface ExportProgress { phase: 'preparing' | 'audio' | 'video' | 'finalizing'; value: number }
-export interface ExportResult { blob: Blob; videoCodec: string; audioCodec: string | null }
+export interface ExportResult { blob: Blob; videoCodec: string; audioCodec: string | null; storage: 'opfs' | 'memory' }
 
 export function startExport(
   project: Project,
@@ -37,7 +37,7 @@ export function startExport(
     worker.onmessage = (e: MessageEvent<ExportMessage>) => {
       const m = e.data;
       if (m.type === 'progress') onProgress({ phase: m.phase, value: m.value });
-      else if (m.type === 'done') { finish(); resolve({ blob: new Blob([m.buffer], { type: 'video/mp4' }), videoCodec: m.videoCodec, audioCodec: m.audioCodec }); }
+      else if (m.type === 'done') { finish(); resolve({ blob: m.file.type ? m.file : new Blob([m.file], { type: 'video/mp4' }), videoCodec: m.videoCodec, audioCodec: m.audioCodec, storage: m.storage }); }
       else if (m.type === 'error') { finish(); reject(new Error(m.message)); }
       else if (m.type === 'canceled') { finish(); reject(new DOMException('Export canceled', 'AbortError')); }
     };

@@ -71,6 +71,21 @@ export async function deleteMedia(id: string): Promise<void> {
   await (await getDB()).delete('media', id);
 }
 
+/**
+ * Delete stored media that the project no longer references. Run when a project is opened:
+ * undo history lives only in memory, so nothing can bring these assets back after a reload.
+ */
+export async function purgeOrphanMedia(p: Project): Promise<number> {
+  const db = await getDB();
+  const keep = new Set(p.assets.map((a) => a.id));
+  const tx = db.transaction('media', 'readwrite');
+  const keys = await tx.store.index('projectId').getAllKeys(p.id);
+  let n = 0;
+  for (const k of keys) if (!keep.has(k)) { await tx.store.delete(k); n++; }
+  await tx.done;
+  return n;
+}
+
 export async function clearAll(): Promise<void> {
   const db = await getDB();
   await db.clear('projects');

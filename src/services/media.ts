@@ -33,6 +33,11 @@ export async function sniffContainer(file: Blob): Promise<string | null> {
   return null;
 }
 
+const APP_MEDIA_MIME = ['application/ogg', 'application/octet-stream', 'application/x-matroska', 'application/mp4'];
+export function isMediaMime(type: string): boolean {
+  return /^(video|audio)\//.test(type) || APP_MEDIA_MIME.includes(type);
+}
+
 export async function validateFile(file: File): Promise<MediaKind> {
   if (file.size === 0) throw new MediaImportError(`"${file.name}" is empty.`);
   if (file.size > MAX_FILE_BYTES) throw new MediaImportError(`"${file.name}" is larger than 4 GB, which browsers can't edit reliably.`);
@@ -40,7 +45,9 @@ export async function validateFile(file: File): Promise<MediaKind> {
   const isVideoExt = VIDEO_EXT.includes(e);
   const isAudioExt = AUDIO_EXT.includes(e);
   if (!isVideoExt && !isAudioExt) throw new MediaImportError(`"${file.name}" is not a supported format. Use MP4, MOV, WebM, MP3, WAV, M4A, OGG or FLAC.`);
-  if (file.type && !/^(video|audio)\//.test(file.type) && file.type !== 'application/octet-stream') {
+  // Browsers report different MIME types for the same file (Firefox: .ogg = application/ogg),
+  // so the MIME check only rejects clearly non-media types; magic bytes below are the real check.
+  if (file.type && !isMediaMime(file.type)) {
     throw new MediaImportError(`"${file.name}" does not look like a video or audio file.`);
   }
   const container = await sniffContainer(file);

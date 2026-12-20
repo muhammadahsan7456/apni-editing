@@ -18,6 +18,7 @@ export class PreviewEngine {
   private urls = new Map<string, string>();
   private audioCtx: AudioContext | null = null;
   private raf = 0;
+  private hasDrawn = false;
   private playing = false;
   private time = 0;
   private wallStart = 0;
@@ -111,7 +112,8 @@ export class PreviewEngine {
     if (!this.project) return;
     if (this.time >= this.duration() - 0.05) this.time = 0;
     if (!this.audioCtx) this.audioCtx = new AudioContext();
-    await this.audioCtx.resume().catch(() => {});
+    // Don't await: some browsers (Firefox) can keep resume() pending, which would block playback.
+    void this.audioCtx.resume().catch(() => {});
     for (const p of this.players.values()) this.ensureAudioGraph(p);
     this.playing = true;
     this.wallStart = performance.now();
@@ -124,6 +126,9 @@ export class PreviewEngine {
     this.playing = false;
     cancelAnimationFrame(this.raf);
     for (const p of this.players.values()) p.el.pause();
+    // land every element exactly on the paused frame; 'seeked' then redraws it
+    this.syncPaused();
+    this.render();
     this.emit();
   }
 
@@ -193,6 +198,14 @@ export class PreviewEngine {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const { width: W, height: H } = canvas;
+    // If a visible clip's frame isn't decoded yet (e.g. mid-seek), keep the previous picture
+    // instead of flashing black; the element's 'seeked'/'loadeddata' event triggers a redraw.
+    for (const { clip, trackHidden } of this.clipsWithTracks()) {
+      if (clip.type !== 'video' || trackHidden || !isActiveAt(clip, this.time)) continue;
+      const v = this.players.get(clip.id)?.el as HTMLVideoElement | undefined;
+      if (v && (v.readyState < 2 || v.seeking) && this.hasDrawn) return;
+    }
+    this.hasDrawn = true;
     drawFrame(ctx, W, H, project, this.time, (clip) => {
       const p = this.players.get(clip.id);
       const v = p?.el as HTMLVideoElement | undefined;
@@ -207,6 +220,10 @@ export class PreviewEngine {
     for (const u of this.urls.values()) URL.revokeObjectURL(u);
     this.urls.clear();
     this.audioCtx?.close().catch(() => {});
-    this.listeners.clear();
+    // Reset so the same instance can be re-used (React StrictMode mounts effects twice in development).
+    this.audioCtx = null;
+    this.project = null;
+    this.time = 0;
+    this.hasDrawn = false;
   }
 }

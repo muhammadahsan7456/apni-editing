@@ -33,3 +33,4 @@ tests/e2e-output-*.mp4
 *.mov
 *.mkv
 coverage/
+tests/fixtures/large/

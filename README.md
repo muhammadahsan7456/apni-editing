@@ -28,7 +28,8 @@ Open **http://localhost:5173** in Chrome or Edge.
 | `npm run lint` | Lint with oxlint |
 | `npm test` | Unit tests (Vitest) |
 | `npx playwright install chromium` | One-time: download the test browser |
-| `npm run test:e2e` | Browser tests (builds, serves and drives Chromium; includes a real export) |
+| `npm run test:e2e` | Browser tests (builds, serves and drives Chromium; includes real exports) |
+| `npx playwright test --project=desktop-firefox` | Same suite in Firefox (after `npx playwright install firefox`) |
 | `npm run build` | Production build into `dist/` |
 | `npm run preview` | Serve the production build at http://localhost:4173 |
 
@@ -46,9 +47,22 @@ See [`docs/TECHNICAL_ARCHITECTURE.md`](docs/TECHNICAL_ARCHITECTURE.md). In short
 - Undo/redo (100 steps), autosave, keyboard shortcuts, Beginner/Advanced modes, responsive layout.
 - Export: MP4 at 720p/1080p with progress, cancel, error handling, preview and download.
 
+## Quality
+Latest audit: [`docs/QA_REPORT.md`](docs/QA_REPORT.md) (v0.1.1). Changelog: [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
+
+## Updating an existing clone
+```powershell
+cd C:\Users\hp\Desktop\Apni-Editing\apni-editing
+git pull
+npm ci
+npm run dev
+```
+
 ## Known limitations
 - Export needs WebCodecs (Chrome/Edge 94+, recent Firefox). Safari is not supported yet.
-- Audio codec is AAC when the browser can encode it, otherwise Opus-in-MP4 (Linux Chromium builds).
+- Audio codec is AAC when the browser can encode it, otherwise Opus-in-MP4 (seen on Linux Chromium/Firefox). Some older players can't play Opus-in-MP4 audio.
+- Tested in Chromium 161 and Firefox 162 (Linux); not yet on Windows Chrome/Edge, Safari or real phones.
+- Changing speed also changes audio pitch (no time-stretch yet).
 - Very large files (>2 GB) and 4K have not been tested.
 - AI tools, keyframes, transitions, cloud sync and accounts are planned, not implemented.
 - Clearing browser data deletes local projects.

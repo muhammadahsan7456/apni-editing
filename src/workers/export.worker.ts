@@ -6,12 +6,12 @@
  */
 import {
   ALL_FORMATS, AudioSample, AudioSampleSink, AudioSampleSource, BlobSource, BufferTarget, CanvasSink,
-  CanvasSource, Input, Mp4OutputFormat, Output, QUALITY_HIGH, QUALITY_MEDIUM,
-  getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, type WrappedCanvas,
+  CanvasSource, Input, Mp4OutputFormat, Output, QUALITY_HIGH, QUALITY_MEDIUM, StreamTarget,
+  getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, type StreamTargetChunk, type Target, type WrappedCanvas,
 } from 'mediabunny';
 import type { AudioClip, Project, VideoClip } from '../types/project';
 import { drawFrame, type FrameSource } from '../engine/render';
-import { clipDuration, clipEnd, clipGainAt, projectDuration } from '../engine/timeline';
+import { clipEnd, clipGainAt, projectDuration } from '../engine/timeline';
 
 export interface ExportRequest {
   type: 'start';
@@ -25,11 +25,13 @@ export interface ExportRequest {
 
 export type ExportMessage =
   | { type: 'progress'; phase: 'audio' | 'video' | 'finalizing'; value: number }
-  | { type: 'done'; buffer: ArrayBuffer; mimeType: string; videoCodec: string; audioCodec: string | null }
+  | { type: 'done'; file: Blob; storage: 'opfs' | 'memory'; mimeType: string; videoCodec: string; audioCodec: string | null }
   | { type: 'error'; message: string }
   | { type: 'canceled' };
 
 const SAMPLE_RATE = 48000;
+const AUDIO_WINDOW = 10; // seconds mixed at a time (keeps memory flat for long projects)
+const EXPORT_PREFIX = 'apni-export-';
 let canceled = false;
 let activeOutput: Output | null = null;
 
@@ -76,7 +78,8 @@ async function runExport(req: ExportRequest) {
   const videoCodec = await getFirstEncodableVideoCodec(['avc', 'vp9', 'av1', 'hevc'], { width: W, height: H });
   if (!videoCodec) throw new Error(`This browser can't encode ${W}x${H} video. Try 720p or a Chromium-based browser.`);
 
-  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
+  const sink = await createTarget();
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: sink.kind === 'opfs' ? false : 'in-memory' }), target: sink.target });
   activeOutput = output;
 
   const canvas = new OffscreenCanvas(W, H);
@@ -112,27 +115,28 @@ async function runExport(req: ExportRequest) {
   await output.start();
 
   if (audioSource) {
-    const total = Math.ceil(duration * SAMPLE_RATE);
-    const L = new Float32Array(total);
-    const R = new Float32Array(total);
-    for (let ci = 0; ci < audible.length; ci++) {
+    const windows = Math.ceil(duration / AUDIO_WINDOW);
+    for (let w = 0; w < windows; w++) {
       checkCancel();
-      await mixClip(audible[ci], inputFor(audible[ci].assetId), L, R);
-      post({ type: 'progress', phase: 'audio', value: (ci + 1) / audible.length });
-    }
-    // feed in 1-second planar chunks
-    const chunk = SAMPLE_RATE;
-    for (let s = 0; s < total; s += chunk) {
-      checkCancel();
-      const n = Math.min(chunk, total - s);
+      const wStart = w * AUDIO_WINDOW;
+      const wEnd = Math.min(duration, wStart + AUDIO_WINDOW);
+      const n = Math.round((wEnd - wStart) * SAMPLE_RATE);
+      if (n <= 0) continue;
+      const L = new Float32Array(n);
+      const R = new Float32Array(n);
+      for (const c of audible) {
+        if (clipEnd(c) <= wStart || c.start >= wEnd) continue;
+        await mixClipWindow(c, inputFor(c.assetId), L, R, wStart, wEnd);
+      }
       const planar = new Float32Array(n * 2);
       for (let i = 0; i < n; i++) {
-        planar[i] = Math.max(-1, Math.min(1, L[s + i]));
-        planar[n + i] = Math.max(-1, Math.min(1, R[s + i]));
+        planar[i] = Math.max(-1, Math.min(1, L[i]));
+        planar[n + i] = Math.max(-1, Math.min(1, R[i]));
       }
-      const sample = new AudioSample({ data: planar, format: 'f32-planar', numberOfChannels: 2, sampleRate: SAMPLE_RATE, timestamp: s / SAMPLE_RATE });
+      const sample = new AudioSample({ data: planar, format: 'f32-planar', numberOfChannels: 2, sampleRate: SAMPLE_RATE, timestamp: wStart });
       await audioSource.add(sample);
       sample.close();
+      post({ type: 'progress', phase: 'audio', value: (w + 1) / windows });
     }
     audioSource.close();
   }
@@ -196,25 +200,59 @@ async function runExport(req: ExportRequest) {
   post({ type: 'progress', phase: 'finalizing', value: 1 });
   await output.finalize();
   for (const inp of inputs.values()) inp.dispose?.();
-  const buffer = output.target.buffer!;
-  post({ type: 'done', buffer, mimeType: await output.getMimeType(), videoCodec, audioCodec }, [buffer]);
+  const file = await sink.finish();
+  post({ type: 'done', file, storage: sink.kind, mimeType: await output.getMimeType(), videoCodec, audioCodec });
 }
 
-/** Decode one clip's audio and add it (with speed, volume and fades) into the stereo mix. */
-async function mixClip(c: VideoClip | AudioClip, input: Input, L: Float32Array, R: Float32Array) {
+/**
+ * Prefer streaming the MP4 straight to disk (Origin Private File System) so long exports
+ * don't have to fit in memory. Falls back to an in-memory buffer where OPFS sync access
+ * handles are unavailable.
+ */
+async function createTarget(): Promise<{ kind: 'opfs' | 'memory'; target: Target; finish: () => Promise<Blob> }> {
+  try {
+    const root = await navigator.storage.getDirectory();
+    // remove files from previous exports (their download URLs are no longer in use)
+    for await (const [name] of (root as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
+      if (name.startsWith(EXPORT_PREFIX)) await root.removeEntry(name).catch(() => {});
+    }
+    const fh = await root.getFileHandle(`${EXPORT_PREFIX}${Date.now()}.mp4`, { create: true });
+    const access = await (fh as unknown as { createSyncAccessHandle(): Promise<{ write(d: BufferSource, o: { at: number }): number; flush(): void; close(): void }> }).createSyncAccessHandle();
+    let closed = false;
+    const close = () => { if (!closed) { closed = true; access.flush(); access.close(); } };
+    const writable = new WritableStream<StreamTargetChunk>({
+      write(chunk) { access.write(chunk.data, { at: chunk.position }); },
+      close,
+      abort: close,
+    });
+    return {
+      kind: 'opfs',
+      target: new StreamTarget(writable, { chunked: true, chunkSize: 8 * 1024 * 1024 }),
+      finish: async () => { close(); return fh.getFile(); },
+    };
+  } catch {
+    const target = new BufferTarget();
+    return { kind: 'memory', target, finish: async () => new Blob([target.buffer!], { type: 'video/mp4' }) };
+  }
+}
+
+/** Decode the part of a clip that falls inside [wStart, wEnd) and add it (speed, volume, fades) into the window buffers. */
+async function mixClipWindow(c: VideoClip | AudioClip, input: Input, L: Float32Array, R: Float32Array, wStart: number, wEnd: number) {
   const track = await input.getPrimaryAudioTrack();
   if (!track || !(await track.canDecode())) return;
+  const a = Math.max(wStart, c.start);
+  const b = Math.min(wEnd, clipEnd(c));
+  if (b <= a) return;
+  const srcA = c.in + (a - c.start) * c.speed;
+  const srcB = Math.min(c.out, c.in + (b - c.start) * c.speed);
   const sink = new AudioSampleSink(track);
-  const total = L.length;
-  const clipStart = c.start;
-  const clipStop = c.start + clipDuration(c);
-  for await (const sample of sink.samples(c.in, c.out)) {
+  const n = L.length;
+  for await (const sample of sink.samples(srcA, srcB)) {
     if (canceled) { sample.close(); throw new Error('canceled'); }
     const sr = sample.sampleRate;
     const nf = sample.numberOfFrames;
-    const ch = sample.numberOfChannels;
     const planes: Float32Array[] = [];
-    for (let p = 0; p < Math.min(ch, 2); p++) {
+    for (let p = 0; p < Math.min(sample.numberOfChannels, 2); p++) {
       const buf = new Float32Array(nf);
       sample.copyTo(buf, { planeIndex: p, format: 'f32-planar' });
       planes.push(buf);
@@ -223,15 +261,13 @@ async function mixClip(c: VideoClip | AudioClip, input: Input, L: Float32Array, 
     const right = planes[1] ?? planes[0];
     const sStart = sample.timestamp;
     const sEnd = sStart + nf / sr;
-    // output time range covered by this chunk
-    const tA = Math.max(clipStart, clipStart + (sStart - c.in) / c.speed);
-    const tB = Math.min(clipStop, clipStart + (sEnd - c.in) / c.speed);
-    const oA = Math.max(0, Math.floor(tA * SAMPLE_RATE));
-    const oB = Math.min(total, Math.ceil(tB * SAMPLE_RATE));
+    const tA = Math.max(a, c.start + (sStart - c.in) / c.speed);
+    const tB = Math.min(b, c.start + (sEnd - c.in) / c.speed);
+    const oA = Math.max(0, Math.floor((tA - wStart) * SAMPLE_RATE));
+    const oB = Math.min(n, Math.ceil((tB - wStart) * SAMPLE_RATE));
     for (let o = oA; o < oB; o++) {
-      const t = o / SAMPLE_RATE;
-      const srcT = c.in + (t - clipStart) * c.speed;
-      const pos = (srcT - sStart) * sr;
+      const t = wStart + o / SAMPLE_RATE;
+      const pos = (c.in + (t - c.start) * c.speed - sStart) * sr;
       const i0 = Math.floor(pos);
       if (i0 < 0 || i0 >= nf) continue;
       const i1 = Math.min(nf - 1, i0 + 1);

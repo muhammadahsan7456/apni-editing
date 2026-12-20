@@ -13,7 +13,8 @@ export async function importIntoProject(project: Project, files: File[], opts: {
   let p = project;
   const added: MediaAsset[] = [];
   const errors: string[] = [];
-  await requestPersistence();
+  // Don't await: Firefox shows a permission prompt and the promise stays pending until the user answers.
+  void requestPersistence();
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
     opts.onStep?.(f.name, i, files.length);

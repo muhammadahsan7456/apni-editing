@@ -3,6 +3,9 @@
 ## Layers
 | Layer | Tool | Location |
 |---|---|---|
+| Feature QA (every editor tool, state verified in IndexedDB / preview pixels) | Playwright | `tests/e2e/qa-editor.spec.ts` |
+| Privacy/security (no off-origin or upload requests) | Playwright | `tests/e2e/security.spec.ts` |
+| Performance with a 60 MB 1080p file (skipped if fixture missing) | Playwright | `tests/e2e/perf.spec.ts` |
 | Unit (engine, history, utils, storage) | Vitest + jsdom + fake-indexeddb | `tests/unit/` |
 | End-to-end (real browser) | Playwright (Chromium) | `tests/e2e/` |
 | Static checks | `tsc -b`, `oxlint` | — |
@@ -10,7 +13,19 @@
 
 Test media in `tests/fixtures/` are synthetic files generated with FFmpeg (colour bars + tones), so no copyrighted footage is used.
 
-## Results — 2026-12-20 (Linux sandbox, Chromium headless 161)
+## How to run
+```bash
+npm run typecheck && npm run lint && npm test && npm run build
+npx playwright install chromium firefox     # once
+npm run test:e2e                            # Chromium desktop + mobile
+npx playwright test --project=desktop-firefox
+```
+On Windows, `ffprobe` is optional: export tests verify the file with it only when installed.
+
+## Results v0.1.1 — 2026-12-20
+See `docs/QA_REPORT.md` for the full audit. Final run (Chromium 161 desktop + Pixel 7 emulation + Firefox 162, Linux sandbox): **58 passed, 0 failed** (3.7 min). Plus typecheck 0 errors, lint 0 warnings, 18/18 unit tests, build OK, npm audit 0 vulnerabilities.
+
+## Results v0.1.0 — 2026-12-20 (Linux sandbox, Chromium headless 161)
 | Check | Result |
 |---|---|
 | TypeScript (`npm run typecheck`) | ✅ 0 errors |
@@ -26,8 +41,7 @@ Test media in `tests/fixtures/` are synthetic files generated with FFmpeg (colou
 | E2E: mobile (Pixel 7) — menu navigation and editor layout | ✅ |
 
 ## Not yet tested (honest gaps)
-- On the owner's Windows laptop / Chrome / Edge (sandbox used Linux Chromium; here AAC encoding was unavailable so audio fell back to **Opus**; Chrome/Edge on Windows normally encode **AAC**).
-- H.264/HEVC **input** files (Linux test Chromium lacks proprietary decoders; Chrome/Edge on Windows have them).
-- Mouse drag-to-move and trim handles (engine logic is unit-tested; UI drag not automated).
-- Long (>10 min) or large (>1 GB) media, 1080p export performance, Firefox and Safari.
-- Accessibility audit with a screen reader.
+- The owner's Windows laptop with real Chrome/Edge (expected to encode AAC; sandbox fell back to Opus).
+- Physical phones/tablets (only Pixel 7 emulation).
+- HEVC input, files > 1 GB or > 10 min, 4K, Safari.
+- Screen-reader accessibility audit.

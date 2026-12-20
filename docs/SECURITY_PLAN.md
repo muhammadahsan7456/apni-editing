@@ -14,11 +14,20 @@ No system is completely secure. This documents what is done and what remains.
 - **Schema check** for projects loaded from storage.
 - **Dependency audit**: `npm audit` → 0 vulnerabilities at time of writing.
 
+## Audit v0.1.1 (2026-12-20) — verified
+- `npm audit`: 0 vulnerabilities.
+- Source and built bundle contain **no** `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket` or `EventSource` calls (grep). URLs in the bundle are only library comments/error-doc links.
+- Automated test (`tests/e2e/security.spec.ts`, Chromium + Firefox): import → play → export made **0 requests to other origins and 0 non-GET requests**.
+- No secrets, `.env` or key files in the repository (pattern scan + `git ls-files`).
+- Storage: projects + media in IndexedDB (`apni-editing` DB), UI preferences only in localStorage (`apni-editing-settings`), exports streamed to the Origin Private File System (`apni-export-*.mp4`, auto-cleaned on next export). All are origin-scoped and never leave the device.
+- Fixed: media removed from a project is no longer hard-deleted while undo can still reference it; orphans are purged on next open.
+
 ## Known risks / to do
 | Risk | Mitigation plan |
 |---|---|
 | Malformed media could exploit a browser decoder bug | Relies on the browser's sandboxed decoders; keep browsers updated. |
-| Browser storage eviction → data loss | `navigator.storage.persist()` requested; users warned to keep originals. |
+| Browser storage eviction → data loss | `navigator.storage.persist()` requested (non-blocking); users warned to keep originals. |
+| OPFS export files persist until the next export | Cleaned automatically on next export; add a Settings button later. |
 | `style-src 'unsafe-inline'` in CSP | Needed by React inline styles; acceptable risk, no user HTML is rendered. |
 | CSP is a meta tag | Move to HTTP headers when hosted. |
 | Future backend (auth, sync) | Use hashed passwords (argon2), HTTP-only cookies, rate limiting, input validation (class-validator in NestJS). |

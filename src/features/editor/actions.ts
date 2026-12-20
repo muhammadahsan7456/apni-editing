@@ -1,6 +1,6 @@
 /** Editor commands shared by toolbar buttons and keyboard shortcuts. */
 import { useEditor } from '../../stores/editorStore';
-import { deleteClip, duplicateClip, findClip, reorderClip, splitClip, addTextClip } from '../../engine/timeline';
+import { clipEnd, deleteClip, duplicateClip, findClip, reorderClip, splitClip, addTextClip } from '../../engine/timeline';
 import type { PreviewEngine } from '../../engine/preview';
 import { toast } from '../../components/ui/toastStore';
 
@@ -9,18 +9,18 @@ export function splitAtPlayhead(engine: PreviewEngine) {
   const p = history?.present;
   if (!p) return;
   const t = engine.currentTime;
-  // split the selected clip, or every clip under the playhead if nothing is selected
-  let targets = selectedClipId ? [selectedClipId] : [];
-  if (!targets.length) for (const tr of p.tracks) for (const c of tr.clips) if (t > c.start && findClip(p, c.id)) targets.push(c.id);
-  targets = targets.filter((id) => { const f = findClip(p, id); return f && t > f.clip.start; });
-  let did = false;
+  const under = (id: string) => { const f = findClip(p, id); return !!f && t > f.clip.start && t < clipEnd(f.clip); };
+  // split the selected clip when the playhead is over it; otherwise every clip under the playhead
+  let targets: string[] = selectedClipId && under(selectedClipId) ? [selectedClipId] : [];
+  if (!targets.length) for (const tr of p.tracks) for (const c of tr.clips) if (under(c.id)) targets.push(c.id);
+  let lastNew: string | null = null;
   apply((proj) => {
     let cur = proj;
-    for (const id of targets) { const r = splitClip(cur, id, t); if (r.newClipId) { cur = r.project; did = true; } }
+    for (const id of targets) { const r = splitClip(cur, id, t); if (r.newClipId) { cur = r.project; if (id === selectedClipId) lastNew = r.newClipId; } }
     return cur;
   });
-  if (!did) toast.info('Move the playhead inside a clip to split it.');
-  else if (selectedClipId) select(selectedClipId);
+  if (!targets.length) toast.info('Move the playhead inside a clip to split it.');
+  else if (lastNew) select(lastNew); // keep working on the part after the cut
 }
 
 export function deleteSelected(ripple = false) {

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.1 — 2026-12-20 — QA audit
+Fixed
+- Firefox: New project / import hung on the storage-persistence prompt.
+- Firefox: `.ogg` audio rejected because of its `application/ogg` MIME type.
+- Undo after "Remove media" left clips without media (blob was deleted immediately).
+- Repeated split (S) with a selected clip only worked once.
+- Preview could go black while seeking / after pause (Firefox).
+- Dev mode (StrictMode) could leave preview audio on a closed AudioContext.
+- Timeline drag didn't work with touch.
+Improved
+- Export audio is mixed in 10-second windows (flat memory use).
+- Exported MP4 is streamed to disk (OPFS) instead of RAM where supported.
+Tests
+- New Playwright suites: `qa-editor` (9 feature tests), `security` (no network uploads), `perf` (60 MB 1080p file); optional Firefox project; MIME unit test.
+Docs
+- New `docs/QA_REPORT.md`; updated testing, roadmap, security, README.
+
 ## 0.1.0 — 2026-12-20
 First working MVP.
 - Public website: Home, Features, AI Tools, Pricing, About, Help/FAQ, Contact, Privacy, Terms, Login, Register, 404.
