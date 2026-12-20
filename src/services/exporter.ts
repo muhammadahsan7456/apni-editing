@@ -1,14 +1,49 @@
 /**
  * Main-thread side of export: collects media blobs from IndexedDB and drives the export worker.
  */
+import { canEncodeAudio, canEncodeVideo } from 'mediabunny';
 import type { Project } from '../types/project';
-import type { ExportMessage, ExportRequest } from '../workers/export.worker';
+import type { AudioCodecChoice, ExportMessage, ExportRequest, QualityChoice, VideoCodecChoice } from '../workers/export.worker';
 import { getMedia } from './storage';
+
+export type { AudioCodecChoice, QualityChoice, VideoCodecChoice };
 
 export const EXPORT_PRESETS = {
   '720p': { short: 720, label: '720p HD' },
   '1080p': { short: 1080, label: '1080p Full HD' },
+  '1440p': { short: 1440, label: '1440p QHD' },
+  '2160p': { short: 2160, label: '4K Ultra HD' },
 } as const;
+export const FPS_CHOICES = [24, 25, 30, 50, 60] as const;
+export const VIDEO_CODECS: { id: Exclude<VideoCodecChoice, 'auto'>; label: string }[] = [
+  { id: 'avc', label: 'H.264 (most compatible)' }, { id: 'hevc', label: 'HEVC / H.265' }, { id: 'vp9', label: 'VP9' }, { id: 'av1', label: 'AV1' },
+];
+export const AUDIO_CODECS: { id: Exclude<AudioCodecChoice, 'auto'>; label: string }[] = [{ id: 'aac', label: 'AAC' }, { id: 'opus', label: 'Opus' }];
+
+export interface EncoderSupport {
+  presets: Record<ExportPreset, boolean>;
+  video: Record<Exclude<VideoCodecChoice, 'auto'>, boolean>;
+  audio: Record<Exclude<AudioCodecChoice, 'auto'>, boolean>;
+}
+
+/** Ask the browser which resolutions and codecs it can actually encode (no guessing). */
+export async function probeEncoders(project: Project): Promise<EncoderSupport> {
+  const presets = {} as EncoderSupport['presets'];
+  for (const k of Object.keys(EXPORT_PRESETS) as ExportPreset[]) {
+    const s = presetSize(project, k);
+    let ok = false;
+    for (const c of ['avc', 'vp9', 'av1', 'hevc'] as const) {
+      try { if (await canEncodeVideo(c, { width: s.width, height: s.height })) { ok = true; break; } } catch { /* unsupported */ }
+    }
+    presets[k] = ok;
+  }
+  const s1080 = presetSize(project, '1080p');
+  const video = {} as EncoderSupport['video'];
+  for (const { id } of VIDEO_CODECS) { try { video[id] = await canEncodeVideo(id, { width: s1080.width, height: s1080.height }); } catch { video[id] = false; } }
+  const audio = {} as EncoderSupport['audio'];
+  for (const { id } of AUDIO_CODECS) { try { audio[id] = await canEncodeAudio(id, { numberOfChannels: 2, sampleRate: 48000 }); } catch { audio[id] = false; } }
+  return { presets, video, audio };
+}
 export type ExportPreset = keyof typeof EXPORT_PRESETS;
 
 /** Output size for a preset keeping the project's aspect ratio (short side = preset). */
@@ -25,7 +60,7 @@ export interface ExportResult { blob: Blob; videoCodec: string; audioCodec: stri
 
 export function startExport(
   project: Project,
-  opts: { preset: ExportPreset; fps: number; quality: 'high' | 'medium' },
+  opts: { preset: ExportPreset; fps: number; quality: QualityChoice; bitrate?: number; videoCodec?: VideoCodecChoice; audioCodec?: AudioCodecChoice },
   onProgress: (p: ExportProgress) => void,
 ): { promise: Promise<ExportResult>; cancel: () => void } {
   const worker = new Worker(new URL('../workers/export.worker.ts', import.meta.url), { type: 'module' });
@@ -45,14 +80,20 @@ export function startExport(
     (async () => {
       onProgress({ phase: 'preparing', value: 0 });
       const used = new Set<string>();
-      for (const t of project.tracks) for (const c of t.clips) if (c.type !== 'text') used.add(c.assetId);
+      for (const t of project.tracks) for (const c of t.clips) {
+        if (c.type !== 'text') used.add(c.assetId);
+        if ((c.type === 'video' || c.type === 'image') && c.adjustments.lutAssetId) used.add(c.adjustments.lutAssetId);
+      }
       const media: Record<string, Blob> = {};
       for (const id of used) {
         const b = await getMedia(id);
         if (b) media[id] = b;
       }
       const size = presetSize(project, opts.preset);
-      const req: ExportRequest = { type: 'start', project, media, width: size.width, height: size.height, fps: opts.fps, quality: opts.quality };
+      const req: ExportRequest = {
+        type: 'start', project, media, width: size.width, height: size.height, fps: opts.fps, quality: opts.quality,
+        bitrate: opts.bitrate, videoCodec: opts.videoCodec, audioCodec: opts.audioCodec,
+      };
       worker.postMessage(req);
     })().catch((err) => { finish(); reject(err); });
   });

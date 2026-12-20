@@ -1,0 +1,120 @@
+/**
+ * Keyframe interpolation and transition maths. Pure functions shared by preview and export.
+ */
+import type { AnimProp, Ease, Keyframe, Keyframes, Transition, TextClip, VisualClip } from '../types/project';
+
+export const ANIM_PROPS: AnimProp[] = ['x', 'y', 'scale', 'angle', 'opacity'];
+
+export function ease(e: Ease, p: number): number {
+  const x = Math.min(1, Math.max(0, p));
+  switch (e) {
+    case 'ease-in': return x * x * x;
+    case 'ease-out': return 1 - Math.pow(1 - x, 3);
+    case 'ease-in-out': return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+    default: return x;
+  }
+}
+
+/** Value of an animated property at local time `t` (seconds from clip start). Falls back to `base`. */
+export function valueAt(kfs: Keyframe[] | undefined, t: number, base: number): number {
+  if (!kfs || kfs.length === 0) return base;
+  if (t <= kfs[0].t) return kfs[0].v;
+  const last = kfs[kfs.length - 1];
+  if (t >= last.t) return last.v;
+  for (let i = 0; i < kfs.length - 1; i++) {
+    const a = kfs[i], b = kfs[i + 1];
+    if (t >= a.t && t <= b.t) {
+      const span = b.t - a.t;
+      const p = span > 0 ? (t - a.t) / span : 1;
+      // the ease of the keyframe we are leaving shapes the segment
+      return a.v + (b.v - a.v) * ease(a.ease, p);
+    }
+  }
+  return base;
+}
+
+/** Insert or replace the keyframe at time t (within 1 ms). Returns a new sorted array. */
+export function setKeyframe(kfs: Keyframe[] | undefined, t: number, v: number, e: Ease = 'ease-in-out'): Keyframe[] {
+  const list = (kfs ?? []).filter((k) => Math.abs(k.t - t) > 0.001);
+  list.push({ t: Math.max(0, t), v, ease: e });
+  return list.sort((a, b) => a.t - b.t);
+}
+
+export function removeKeyframe(kfs: Keyframe[] | undefined, t: number): Keyframe[] {
+  return (kfs ?? []).filter((k) => Math.abs(k.t - t) > 0.001);
+}
+
+export function keyframeAt(kfs: Keyframe[] | undefined, t: number): Keyframe | undefined {
+  return kfs?.find((k) => Math.abs(k.t - t) <= 1 / 120);
+}
+
+/** Drop keyframes outside [0, duration] (after trims/splits) and shift by `offset`. */
+export function retimeKeyframes(k: Keyframes, offset: number, duration: number): Keyframes {
+  const out: Keyframes = {};
+  for (const prop of ANIM_PROPS) {
+    const list = k[prop];
+    if (!list?.length) continue;
+    const shifted = list.map((kf) => ({ ...kf, t: kf.t - offset })).filter((kf) => kf.t >= -1e-6 && kf.t <= duration + 1e-6);
+    if (shifted.length) out[prop] = shifted;
+  }
+  return out;
+}
+
+export function hasKeyframes(k: Keyframes | undefined): boolean {
+  return !!k && ANIM_PROPS.some((p) => (k[p]?.length ?? 0) > 0);
+}
+
+/** Resolved visual state of a video/image clip at local time t. */
+export function visualState(clip: VisualClip, local: number) {
+  const tf = clip.transform;
+  const k = clip.keyframes;
+  return {
+    x: valueAt(k.x, local, tf.x),
+    y: valueAt(k.y, local, tf.y),
+    scale: valueAt(k.scale, local, tf.scale),
+    angle: valueAt(k.angle, local, tf.angle),
+    opacity: valueAt(k.opacity, local, tf.opacity),
+  };
+}
+
+export function textState(clip: TextClip, local: number) {
+  const k = clip.keyframes;
+  return {
+    x: valueAt(k.x, local, clip.x),
+    y: valueAt(k.y, local, clip.y),
+    scale: valueAt(k.scale, local, clip.scale),
+    angle: valueAt(k.angle, local, clip.angle),
+    opacity: valueAt(k.opacity, local, clip.opacity),
+  };
+}
+
+export interface TransitionFx {
+  alpha: number;
+  dx: number; // fraction of output width
+  dy: number; // fraction of output height
+  scale: number;
+  /** visible part for wipes: [from, to] as fractions of output width, or null for full frame */
+  wipe: [number, number] | null;
+}
+
+/** Effect of the clip's in/out transitions at local time t for a clip of length `duration`. */
+export function transitionFx(tIn: Transition | null, tOut: Transition | null, local: number, duration: number): TransitionFx {
+  const fx: TransitionFx = { alpha: 1, dx: 0, dy: 0, scale: 1, wipe: null };
+  const apply = (tr: Transition, p: number, entering: boolean) => {
+    const q = ease('ease-in-out', p); // 0 = hidden, 1 = fully shown
+    const dir = entering ? 1 : -1;
+    switch (tr.type) {
+      case 'fade':
+      case 'dissolve': fx.alpha *= q; break;
+      case 'slide-left': fx.dx += dir * (1 - q); break; // enters from the right, leaves to the left
+      case 'slide-right': fx.dx -= dir * (1 - q); break;
+      case 'slide-up': fx.dy += dir * (1 - q); break;
+      case 'slide-down': fx.dy -= dir * (1 - q); break;
+      case 'wipe': fx.wipe = entering ? [0, q] : [1 - q, 1]; break;
+      case 'zoom': fx.scale *= 0.6 + 0.4 * q; fx.alpha *= q; break;
+    }
+  };
+  if (tIn && tIn.duration > 0 && local < tIn.duration) apply(tIn, local / tIn.duration, true);
+  if (tOut && tOut.duration > 0 && local > duration - tOut.duration) apply(tOut, (duration - local) / tOut.duration, false);
+  return fx;
+}

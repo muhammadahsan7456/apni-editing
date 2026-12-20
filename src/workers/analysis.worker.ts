@@ -1,0 +1,107 @@
+/// <reference lib="webworker" />
+/**
+ * Local media analysis (no AI model, no network): silence detection from audio loudness and
+ * scene-cut detection from frame differences. Runs off the main thread on the user's device.
+ */
+import { ALL_FORMATS, AudioSampleSink, BlobSource, CanvasSink, Input } from 'mediabunny';
+
+export type AnalysisRequest =
+  | { type: 'silence'; blob: Blob; from: number; to: number; thresholdDb: number; minSilence: number; padding: number }
+  | { type: 'scenes'; blob: Blob; from: number; to: number; sensitivity: number };
+
+export type AnalysisMessage =
+  | { type: 'progress'; value: number }
+  | { type: 'silence'; ranges: [number, number][]; total: number }
+  | { type: 'scenes'; cuts: number[] }
+  | { type: 'error'; message: string };
+
+const post = (m: AnalysisMessage) => (self as unknown as Worker).postMessage(m);
+
+self.onmessage = async (e: MessageEvent<AnalysisRequest>) => {
+  try {
+    if (e.data.type === 'silence') await silence(e.data);
+    else await scenes(e.data);
+  } catch (err) {
+    post({ type: 'error', message: err instanceof Error ? err.message : String(err) });
+  }
+};
+
+async function silence(r: Extract<AnalysisRequest, { type: 'silence' }>) {
+  const input = new Input({ source: new BlobSource(r.blob), formats: ALL_FORMATS });
+  const track = await input.getPrimaryAudioTrack();
+  if (!track) throw new Error('This clip has no audio to analyse.');
+  if (!(await track.canDecode())) throw new Error("This browser can't decode this clip's audio.");
+  const WIN = 0.02; // 20 ms loudness windows
+  const levels: { t: number; db: number }[] = [];
+  const sink = new AudioSampleSink(track);
+  let acc = 0, n = 0, winStart = r.from;
+  const span = Math.max(0.001, r.to - r.from);
+  for await (const s of sink.samples(r.from, r.to)) {
+    const buf = new Float32Array(s.numberOfFrames);
+    s.copyTo(buf, { planeIndex: 0, format: 'f32-planar' });
+    const sr = s.sampleRate;
+    for (let i = 0; i < buf.length; i++) {
+      const t = s.timestamp + i / sr;
+      if (t < r.from || t >= r.to) continue;
+      if (t - winStart >= WIN) {
+        levels.push({ t: winStart, db: n ? 10 * Math.log10(acc / n + 1e-12) : -120 });
+        winStart += WIN * Math.floor((t - winStart) / WIN);
+        acc = 0; n = 0;
+      }
+      acc += buf[i] * buf[i]; n++;
+    }
+    s.close();
+    post({ type: 'progress', value: Math.min(1, (s.timestamp - r.from) / span) });
+  }
+  if (n) levels.push({ t: winStart, db: 10 * Math.log10(acc / n + 1e-12) });
+  input.dispose?.();
+  const ranges: [number, number][] = [];
+  let start: number | null = null;
+  for (const l of levels) {
+    if (l.db < r.thresholdDb) { if (start === null) start = l.t; }
+    else if (start !== null) { ranges.push([start, l.t]); start = null; }
+  }
+  if (start !== null) ranges.push([start, r.to]);
+  const kept = ranges
+    .filter(([a, b]) => b - a >= r.minSilence)
+    .map(([a, b]) => [a === r.from ? a : a + r.padding, b === r.to ? b : b - r.padding] as [number, number])
+    .filter(([a, b]) => b - a > 0.05);
+  post({ type: 'silence', ranges: kept, total: kept.reduce((s, [a, b]) => s + b - a, 0) });
+}
+
+async function scenes(r: Extract<AnalysisRequest, { type: 'scenes' }>) {
+  const input = new Input({ source: new BlobSource(r.blob), formats: ALL_FORMATS });
+  const track = await input.getPrimaryVideoTrack();
+  if (!track) throw new Error('This clip has no video to analyse.');
+  const STEP = 0.2; // 5 frames per second is enough to find cuts
+  const times: number[] = [];
+  for (let t = r.from; t < r.to; t += STEP) times.push(t);
+  const sink = new CanvasSink(track, { width: 64, height: 36, fit: 'fill', poolSize: 1 });
+  let prev: Float32Array | null = null;
+  const diffs: { t: number; d: number }[] = [];
+  let i = 0;
+  for await (const wc of sink.canvasesAtTimestamps(times)) {
+    const t = times[i++];
+    if (!wc) continue;
+    const ctx = (wc.canvas as OffscreenCanvas).getContext('2d') as OffscreenCanvasRenderingContext2D;
+    const px = ctx.getImageData(0, 0, 64, 36).data;
+    const cur = new Float32Array(64 * 36 * 3);
+    for (let k = 0, j = 0; k < px.length; k += 4) { cur[j++] = px[k]; cur[j++] = px[k + 1]; cur[j++] = px[k + 2]; }
+    if (prev) {
+      let s = 0;
+      for (let k = 0; k < cur.length; k++) s += Math.abs(cur[k] - prev[k]);
+      diffs.push({ t, d: s / cur.length / 255 });
+    }
+    prev = cur;
+    if (i % 10 === 0) post({ type: 'progress', value: i / times.length });
+  }
+  input.dispose?.();
+  const mean = diffs.reduce((s, x) => s + x.d, 0) / Math.max(1, diffs.length);
+  const sd = Math.sqrt(diffs.reduce((s, x) => s + (x.d - mean) ** 2, 0) / Math.max(1, diffs.length));
+  const threshold = Math.max(0.12 * (1.5 - r.sensitivity), mean + (3 - 2 * r.sensitivity) * sd);
+  const cuts: number[] = [];
+  for (const x of diffs) {
+    if (x.d >= threshold && (!cuts.length || x.t - cuts[cuts.length - 1] > 0.6)) cuts.push(x.t - STEP / 2);
+  }
+  post({ type: 'scenes', cuts: cuts.filter((c) => c > r.from + 0.2 && c < r.to - 0.2) });
+}

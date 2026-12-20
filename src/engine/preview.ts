@@ -5,7 +5,9 @@
  */
 import type { AudioClip, Project, VideoClip } from '../types/project';
 import { drawFrame } from './render';
-import { clipGainAt, isActiveAt, projectDuration, sourceTime } from './timeline';
+import { audibleTrackIds, clipGainAt, isActiveAt, projectDuration, sourceTime } from './timeline';
+import { ColorProcessor } from './color';
+import { parseCube } from '../utils/lut';
 
 type MediaEl = HTMLVideoElement | HTMLAudioElement;
 
@@ -16,6 +18,9 @@ export class PreviewEngine {
   private canvas: HTMLCanvasElement | null = null;
   private players = new Map<string, ClipPlayer>();
   private urls = new Map<string, string>();
+  private images = new Map<string, ImageBitmap | 'loading' | 'error'>();
+  private lutState = new Map<string, 'loading' | 'ok' | 'error'>();
+  private color: ColorProcessor | null = null;
   private audioCtx: AudioContext | null = null;
   private raf = 0;
   private hasDrawn = false;
@@ -47,7 +52,9 @@ export class PreviewEngine {
     // create players for new clips, drop removed ones
     const live = new Set<string>();
     for (const tr of p.tracks) for (const c of tr.clips) {
-      if (c.type === 'text') continue;
+      if (c.type === 'image') void this.loadImage(c.assetId);
+      if ((c.type === 'video' || c.type === 'image') && c.adjustments.lutAssetId) void this.loadLut(c.adjustments.lutAssetId);
+      if (c.type === 'text' || c.type === 'image') continue;
       live.add(c.id);
       const existing = this.players.get(c.id);
       if (!existing || existing.assetId !== c.assetId) {
@@ -59,6 +66,43 @@ export class PreviewEngine {
     if (!this.playing) this.syncPaused();
     this.render();
   }
+
+  private async loadImage(assetId: string) {
+    if (this.images.has(assetId)) return;
+    this.images.set(assetId, 'loading');
+    try {
+      const blob = await this.resolveBlob(assetId);
+      if (!blob) throw new Error('missing');
+      this.images.set(assetId, await createImageBitmap(blob));
+    } catch {
+      this.images.set(assetId, 'error');
+    }
+    this.render();
+  }
+
+  private async loadLut(assetId: string) {
+    if (this.lutState.has(assetId)) return;
+    this.lutState.set(assetId, 'loading');
+    try {
+      const blob = await this.resolveBlob(assetId);
+      if (!blob) throw new Error('missing');
+      this.colorProcessor()?.setLut(assetId, parseCube(await blob.text()));
+      this.lutState.set(assetId, 'ok');
+    } catch {
+      this.lutState.set(assetId, 'error');
+    }
+    this.render();
+  }
+
+  private colorProcessor() {
+    if (!this.color) this.color = new ColorProcessor();
+    return this.color.available ? this.color : null;
+  }
+
+  /** True when WebGL2 colour grading works in this browser. */
+  get gradingAvailable() { return !!this.colorProcessor(); }
+  /** 'gpu' (WebGL2), 'cpu' (slower fallback) or 'none'. */
+  get gradingMode() { return this.colorProcessor()?.mode ?? 'none'; }
 
   private async urlFor(assetId: string) {
     let u = this.urls.get(assetId);
@@ -156,8 +200,9 @@ export class PreviewEngine {
   private clipsWithTracks() {
     const out: { clip: VideoClip | AudioClip; trackMuted: boolean; trackHidden: boolean }[] = [];
     if (!this.project) return out;
+    const audible = audibleTrackIds(this.project);
     for (const tr of this.project.tracks) for (const c of tr.clips) {
-      if (c.type !== 'text') out.push({ clip: c, trackMuted: tr.muted, trackHidden: tr.hidden });
+      if (c.type === 'video' || c.type === 'audio') out.push({ clip: c, trackMuted: !audible.has(tr.id), trackHidden: tr.hidden });
     }
     return out;
   }
@@ -170,6 +215,8 @@ export class PreviewEngine {
       if (!active) { if (!p.el.paused) p.el.pause(); continue; }
       const want = sourceTime(clip, this.time);
       if (p.el.playbackRate !== clip.speed) p.el.playbackRate = clip.speed;
+      const keepPitch = clip.preservePitch !== false;
+      if (p.el.preservesPitch !== keepPitch) p.el.preservesPitch = keepPitch;
       const muted = trackMuted || (clip.type === 'video' && trackHidden);
       const g = muted ? 0 : clipGainAt(clip, this.time);
       if (p.gain) p.gain.gain.value = g; else p.el.volume = Math.min(1, g);
@@ -207,11 +254,15 @@ export class PreviewEngine {
     }
     this.hasDrawn = true;
     drawFrame(ctx, W, H, project, this.time, (clip) => {
+      if (clip.type === 'image') {
+        const img = this.images.get(clip.assetId);
+        return img && typeof img !== 'string' ? { image: img, width: img.width, height: img.height } : null;
+      }
       const p = this.players.get(clip.id);
       const v = p?.el as HTMLVideoElement | undefined;
       if (!v || v.readyState < 2 || !v.videoWidth) return null;
       return { image: v, width: v.videoWidth, height: v.videoHeight };
-    });
+    }, { color: this.colorProcessor() });
   }
 
   destroy() {
@@ -219,6 +270,10 @@ export class PreviewEngine {
     for (const id of [...this.players.keys()]) this.disposePlayer(id);
     for (const u of this.urls.values()) URL.revokeObjectURL(u);
     this.urls.clear();
+    for (const img of this.images.values()) if (typeof img !== 'string') img.close();
+    this.images.clear();
+    this.lutState.clear();
+    this.color = null;
     this.audioCtx?.close().catch(() => {});
     // Reset so the same instance can be re-used (React StrictMode mounts effects twice in development).
     this.audioCtx = null;

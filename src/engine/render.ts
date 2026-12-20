@@ -3,8 +3,10 @@
  * and the exporter (Web Worker, OffscreenCanvas). Keeping one implementation
  * guarantees that what you see in the preview is what gets exported.
  */
-import type { Adjustments, Project, TextClip, VideoClip } from '../types/project';
+import type { Adjustments, Project, TextClip, VisualClip } from '../types/project';
 import { clipDuration, isActiveAt } from './timeline';
+import { textState, transitionFx, visualState, type TransitionFx } from './animation';
+import { needsGrading, type ColorProcessor } from './color';
 
 export type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -14,6 +16,13 @@ export interface FrameSource {
   height: number;
 }
 
+export interface RenderOptions {
+  /** GPU colour pass; when missing or unavailable, colour grading is skipped. */
+  color?: ColorProcessor | null;
+}
+
+export const FILTER_PRESETS = ['none', 'mono', 'sepia', 'warm', 'cool', 'vivid', 'fade', 'noir', 'golden', 'teal-orange', 'vintage'] as const;
+
 const PRESET_FILTERS: Record<Adjustments['filter'], string> = {
   none: '',
   mono: 'grayscale(1)',
@@ -22,6 +31,10 @@ const PRESET_FILTERS: Record<Adjustments['filter'], string> = {
   cool: 'saturate(1.05) hue-rotate(12deg) brightness(1.02)',
   vivid: 'saturate(1.45) contrast(1.1)',
   fade: 'contrast(0.85) brightness(1.08) saturate(0.8)',
+  noir: 'grayscale(1) contrast(1.35) brightness(0.95)',
+  golden: 'sepia(0.35) saturate(1.35) brightness(1.05) hue-rotate(-12deg)',
+  'teal-orange': 'saturate(1.25) contrast(1.08) hue-rotate(-6deg) sepia(0.12)',
+  vintage: 'sepia(0.45) contrast(0.9) brightness(1.05) saturate(0.85)',
 };
 
 /** Build a CSS/canvas filter string from clip adjustments. */
@@ -32,32 +45,49 @@ export function buildFilter(a: Adjustments): string {
   if (a.contrast) parts.push(`contrast(${Math.max(0, 1 + a.contrast / 100).toFixed(3)})`);
   if (a.saturation) parts.push(`saturate(${Math.max(0, 1 + a.saturation / 100).toFixed(3)})`);
   if (a.blur > 0) parts.push(`blur(${a.blur.toFixed(1)}px)`);
-  const preset = PRESET_FILTERS[a.filter];
+  const preset = PRESET_FILTERS[a.filter] ?? '';
   if (preset) parts.push(preset);
   return parts.length ? parts.join(' ') : 'none';
 }
 
-/** Video clips visible at time t, bottom-most track first (so upper tracks draw on top). */
-export function activeVideoClips(p: Project, t: number): VideoClip[] {
-  const out: VideoClip[] = [];
+/** Video and image clips visible at time t, bottom-most track first (so upper tracks draw on top). */
+export function activeVisualClips(p: Project, t: number): VisualClip[] {
+  const out: VisualClip[] = [];
   const tracks = p.tracks.filter((tr) => tr.type === 'video' && !tr.hidden);
   for (let i = tracks.length - 1; i >= 0; i--) {
-    for (const c of tracks[i].clips) if (c.type === 'video' && isActiveAt(c, t)) out.push(c);
+    for (const c of tracks[i].clips) if ((c.type === 'video' || c.type === 'image') && isActiveAt(c, t)) out.push(c);
   }
   return out;
 }
+/** @deprecated kept for older callers */
+export const activeVideoClips = activeVisualClips;
 
 export function activeTextClips(p: Project, t: number): TextClip[] {
   const out: TextClip[] = [];
-  for (const tr of p.tracks) {
-    if (tr.type !== 'text' || tr.hidden) continue;
-    for (const c of tr.clips) if (c.type === 'text' && isActiveAt(c, t)) out.push(c);
+  const tracks = p.tracks.filter((tr) => tr.type === 'text' && !tr.hidden);
+  for (let i = tracks.length - 1; i >= 0; i--) {
+    for (const c of tracks[i].clips) if (c.type === 'text' && isActiveAt(c, t)) out.push(c);
   }
   return out;
 }
 
-export function drawVideoClip(ctx: Ctx2D, W: number, H: number, clip: VideoClip, src: FrameSource) {
-  const { crop, rotation, flipH, scale, x, y } = clip.transform;
+function applyWipe(ctx: Ctx2D, W: number, H: number, fx: TransitionFx) {
+  if (!fx.wipe) return;
+  ctx.beginPath();
+  ctx.rect(fx.wipe[0] * W, 0, Math.max(0, (fx.wipe[1] - fx.wipe[0]) * W), H);
+  ctx.clip();
+}
+
+/**
+ * Draw one video or image clip. `k` converts project-resolution pixels (transform x/y) to output pixels.
+ */
+export function drawVisualClip(ctx: Ctx2D, W: number, H: number, clip: VisualClip, src: FrameSource, t: number, k: number, opts: RenderOptions = {}) {
+  const local = t - clip.start;
+  const vs = visualState(clip, local);
+  const fx = transitionFx(clip.transitionIn, clip.transitionOut, local, clipDuration(clip));
+  const alpha = Math.max(0, Math.min(1, vs.opacity)) * fx.alpha;
+  if (alpha <= 0.001) return;
+  const { crop, rotation, flipH } = clip.transform;
   const sx = src.width * crop.left;
   const sy = src.height * crop.top;
   const sw = Math.max(1, src.width * (1 - crop.left - crop.right));
@@ -65,19 +95,25 @@ export function drawVideoClip(ctx: Ctx2D, W: number, H: number, clip: VideoClip,
   const rotated = rotation === 90 || rotation === 270;
   const bw = rotated ? sh : sw;
   const bh = rotated ? sw : sh;
-  const fit = Math.min(W / bw, H / bh) * scale; // "contain" then user scale
+  const fit = Math.min(W / bw, H / bh) * vs.scale * fx.scale; // "contain" then user scale
   const dw = sw * fit;
   const dh = sh * fit;
   ctx.save();
-  ctx.translate(W / 2 + x, H / 2 + y);
-  ctx.rotate((rotation * Math.PI) / 180);
+  applyWipe(ctx, W, H, fx);
+  ctx.globalAlpha = alpha;
+  ctx.translate(W / 2 + vs.x * k + fx.dx * W, H / 2 + vs.y * k + fx.dy * H);
+  ctx.rotate(((rotation + vs.angle) * Math.PI) / 180);
   if (flipH) ctx.scale(-1, 1);
   ctx.filter = buildFilter(clip.adjustments);
-  ctx.drawImage(src.image, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
+  const graded = opts.color && needsGrading(clip.adjustments)
+    ? opts.color.process(src.image as TexImageSource, src.width, src.height, sx, sy, sw, sh, Math.min(dw, sw * 2), Math.min(dh, sh * 2), clip.adjustments)
+    : null;
+  if (graded) ctx.drawImage(graded, 0, 0, graded.width, graded.height, -dw / 2, -dh / 2, dw, dh);
+  else ctx.drawImage(src.image, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
   ctx.restore();
 }
 
-/** Opacity / offset / visible characters for a text clip's animation at local time. */
+/** Opacity / offset / visible characters for a text clip's built-in animation at local time. */
 export function textAnimationState(clip: TextClip, t: number) {
   const local = t - clip.start;
   const d = clipDuration(clip);
@@ -99,22 +135,32 @@ function easeOutBack(x: number) {
   return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
 }
 
+export function fontString(clip: TextClip, size: number) {
+  const weight = clip.weight ?? (clip.bold ? 700 : 400);
+  return `${clip.italic ? 'italic ' : ''}${weight} ${size}px ${JSON.stringify(clip.fontFamily)}, system-ui, sans-serif`;
+}
+
 export function drawTextClip(ctx: Ctx2D, W: number, H: number, clip: TextClip, t: number) {
   const st = textAnimationState(clip, t);
-  if (st.alpha <= 0) return;
+  const local = t - clip.start;
+  const ks = textState(clip, local);
+  const fx = transitionFx(clip.transitionIn, clip.transitionOut, local, clipDuration(clip));
+  const alpha = st.alpha * Math.max(0, Math.min(1, ks.opacity)) * fx.alpha;
+  if (alpha <= 0.001) return;
   const unit = Math.min(W, H) / 1080;
   const size = clip.fontSize * unit;
   const lines = clip.text.slice(0, st.chars).split('\n');
   ctx.save();
-  ctx.globalAlpha = st.alpha;
-  ctx.font = `${clip.bold ? '700' : '400'} ${size}px ${JSON.stringify(clip.fontFamily)}, system-ui, sans-serif`;
+  applyWipe(ctx, W, H, fx);
+  ctx.globalAlpha = alpha;
+  ctx.font = fontString(clip, size);
   ctx.textAlign = clip.align;
   ctx.textBaseline = 'middle';
   const lh = size * 1.25;
-  const ax = clip.x * W;
-  const ay = clip.y * H + st.dy * unit;
-  ctx.translate(ax, ay);
-  ctx.scale(st.scale, st.scale);
+  ctx.translate(ks.x * W + fx.dx * W, ks.y * H + st.dy * unit + fx.dy * H);
+  ctx.rotate((ks.angle * Math.PI) / 180);
+  const sc = st.scale * ks.scale * fx.scale;
+  ctx.scale(sc, sc);
   const top = -((lines.length - 1) * lh) / 2;
   if (clip.background) {
     const widths = lines.map((l) => ctx.measureText(l).width);
@@ -124,10 +170,20 @@ export function drawTextClip(ctx: Ctx2D, W: number, H: number, clip: TextClip, t
     ctx.fillStyle = clip.background;
     roundRect(ctx, left, top - lh / 2 - size * 0.15, w, h, size * 0.2);
     ctx.fill();
-  } else {
+  } else if (clip.shadow ?? true) {
     ctx.shadowColor = 'rgba(0,0,0,0.55)';
     ctx.shadowBlur = size * 0.12;
     ctx.shadowOffsetY = size * 0.04;
+  }
+  if (clip.outlineWidth > 0) {
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.miterLimit = 2;
+    ctx.strokeStyle = clip.outlineColor;
+    ctx.lineWidth = clip.outlineWidth * unit * 2; // half of the stroke is hidden under the fill
+    lines.forEach((l, i) => ctx.strokeText(l, 0, top + i * lh));
+    ctx.restore();
+    ctx.shadowColor = 'transparent';
   }
   ctx.fillStyle = clip.color;
   lines.forEach((l, i) => ctx.fillText(l, 0, top + i * lh));
@@ -146,11 +202,12 @@ function roundRect(ctx: Ctx2D, x: number, y: number, w: number, h: number, r: nu
 
 /**
  * Composite one output frame.
- * @param getSource returns the decoded frame for a video clip at time t, or null if not ready.
+ * @param getSource returns the decoded frame (video) or bitmap (image) for a clip at time t, or null if not ready.
  */
 export function drawFrame(
   ctx: Ctx2D, W: number, H: number, p: Project, t: number,
-  getSource: (clip: VideoClip) => FrameSource | null,
+  getSource: (clip: VisualClip) => FrameSource | null,
+  opts: RenderOptions = {},
 ) {
   ctx.save();
   ctx.filter = 'none';
@@ -158,9 +215,10 @@ export function drawFrame(
   ctx.fillStyle = p.settings.background || '#000';
   ctx.fillRect(0, 0, W, H);
   ctx.restore();
-  for (const clip of activeVideoClips(p, t)) {
+  const k = W / p.settings.width;
+  for (const clip of activeVisualClips(p, t)) {
     const src = getSource(clip);
-    if (src && src.width > 0 && src.height > 0) drawVideoClip(ctx, W, H, clip, src);
+    if (src && src.width > 0 && src.height > 0) drawVisualClip(ctx, W, H, clip, src, t, k, opts);
   }
   for (const clip of activeTextClips(p, t)) drawTextClip(ctx, W, H, clip, t);
 }

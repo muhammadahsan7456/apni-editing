@@ -3,22 +3,32 @@
  * (immutable updates) so undo/redo can keep snapshots cheaply.
  */
 import type {
-  Adjustments, AudioClip, Clip, MediaAsset, Project, TextClip, Track, TrackType, Transform, VideoClip,
+  Adjustments, AudioClip, Clip, Curves, ImageClip, MediaAsset, Project, TextClip, Track, TrackType, Transform, Transition, VideoClip,
 } from '../types/project';
 import { uid } from '../utils/id';
+import { retimeKeyframes } from './animation';
 
 export const MIN_CLIP = 0.1; // seconds
 
+export const IMAGE_DEFAULT_DURATION = 5;
+
+export const identityCurves = (): Curves => ({ master: [0.25, 0.5, 0.75], r: [0.25, 0.5, 0.75], g: [0.25, 0.5, 0.75], b: [0.25, 0.5, 0.75] });
+
 export const defaultAdjustments = (): Adjustments => ({
   brightness: 0, contrast: 0, saturation: 0, exposure: 0, blur: 0, filter: 'none',
+  temperature: 0, tint: 0, highlights: 0, shadows: 0, red: 0, green: 0, blue: 0,
+  curves: identityCurves(), lutAssetId: null, lutIntensity: 1, vignette: 0,
 });
 
 export const defaultTransform = (): Transform => ({
-  scale: 1, x: 0, y: 0, rotation: 0, flipH: false, crop: { left: 0, top: 0, right: 0, bottom: 0 },
+  scale: 1, x: 0, y: 0, rotation: 0, angle: 0, opacity: 1, flipH: false, crop: { left: 0, top: 0, right: 0, bottom: 0 },
 });
 
+/** Clips whose length is a plain duration (no source media timing). */
+export const isDurationClip = (c: Clip): c is TextClip | ImageClip => c.type === 'text' || c.type === 'image';
+
 export function clipDuration(clip: Clip): number {
-  if (clip.type === 'text') return clip.duration;
+  if (clip.type === 'text' || clip.type === 'image') return clip.duration;
   return (clip.out - clip.in) / clip.speed;
 }
 
@@ -65,23 +75,37 @@ function sortClips(track: Track): Track {
 
 export function createTrack(type: TrackType, index: number): Track {
   const names = { video: 'Video', audio: 'Audio', text: 'Text' } as const;
-  return { id: uid('trk'), type, name: `${names[type]} ${index}`, muted: false, hidden: false, clips: [] };
+  return { id: uid('trk'), type, name: `${names[type]} ${index}`, muted: false, hidden: false, locked: false, solo: false, clips: [] };
 }
 
-export function addTrack(p: Project, type: TrackType): Project {
+export function addTrack(p: Project, type: TrackType, position: 'top' | 'bottom' = 'bottom', name?: string): Project {
   const count = p.tracks.filter((t) => t.type === type).length + 1;
-  const track = createTrack(type, count);
-  // keep order: text tracks on top, then video, then audio
+  const track = { ...createTrack(type, count), ...(name ? { name } : {}) };
+  // keep order: text tracks on top, then video, then audio (stable sort keeps insertion order inside a group)
   const order: TrackType[] = ['text', 'video', 'audio'];
-  const tracks = [...p.tracks, track].sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type));
+  const list = position === 'top' ? [track, ...p.tracks] : [...p.tracks, track];
+  const tracks = list.sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type));
   return touch({ ...p, tracks });
+}
+
+/** The top-most video track named "Overlay", created above all other video tracks when missing. */
+export function overlayTrack(p: Project): { project: Project; trackId: string } {
+  const existing = p.tracks.find((t) => t.type === 'video' && t.name === 'Overlay');
+  if (existing) return { project: p, trackId: existing.id };
+  const np = addTrack(p, 'video', 'top', 'Overlay');
+  return { project: np, trackId: np.tracks.find((t) => t.type === 'video' && t.name === 'Overlay')!.id };
+}
+
+/** Is the clip on a locked track? */
+export function isClipLocked(p: Project, clipId: string): boolean {
+  return !!findClip(p, clipId)?.track.locked;
 }
 
 export function removeTrack(p: Project, trackId: string): Project {
   return touch({ ...p, tracks: p.tracks.filter((t) => t.id !== trackId) });
 }
 
-export function updateTrack(p: Project, trackId: string, patch: Partial<Pick<Track, 'muted' | 'hidden' | 'name'>>): Project {
+export function updateTrack(p: Project, trackId: string, patch: Partial<Pick<Track, 'muted' | 'hidden' | 'name' | 'locked' | 'solo'>>): Project {
   return touch({ ...p, tracks: p.tracks.map((t) => (t.id === trackId ? { ...t, ...patch } : t)) });
 }
 
@@ -98,16 +122,22 @@ function firstTrackOf(p: Project, type: TrackType): { p: Project; track: Track }
 }
 
 export function addAssetClip(p: Project, asset: MediaAsset, opts: { trackId?: string; start?: number } = {}): { project: Project; clipId: string } {
-  const type: TrackType = asset.kind === 'video' ? 'video' : 'audio';
+  const type: TrackType = asset.kind === 'audio' ? 'audio' : 'video';
   let project = p;
   let track = opts.trackId ? p.tracks.find((t) => t.id === opts.trackId && t.type === type) : undefined;
   if (!track) ({ p: project, track } = firstTrackOf(p, type));
   const start = opts.start ?? trackEnd(track);
   const id = uid('clip');
-  const base = { id, start, assetId: asset.id, in: 0, out: asset.duration, speed: 1, volume: 1, muted: false, fadeIn: 0, fadeOut: 0 };
-  const clip: Clip = type === 'video'
-    ? ({ ...base, type: 'video', adjustments: defaultAdjustments(), transform: defaultTransform() } satisfies VideoClip)
-    : ({ ...base, type: 'audio' } satisfies AudioClip);
+  const visual = { keyframes: {}, transitionIn: null, transitionOut: null };
+  let clip: Clip;
+  if (asset.kind === 'image') {
+    clip = { id, start, type: 'image', assetId: asset.id, duration: IMAGE_DEFAULT_DURATION, adjustments: defaultAdjustments(), transform: defaultTransform(), ...visual } satisfies ImageClip;
+  } else {
+    const base = { id, start, assetId: asset.id, in: 0, out: asset.duration, speed: 1, volume: 1, muted: false, fadeIn: 0, fadeOut: 0, preservePitch: true };
+    clip = type === 'video'
+      ? ({ ...base, type: 'video', adjustments: defaultAdjustments(), transform: defaultTransform(), ...visual } satisfies VideoClip)
+      : ({ ...base, type: 'audio' } satisfies AudioClip);
+  }
   const tid = track.id;
   project = touch({
     ...project,
@@ -116,12 +146,17 @@ export function addAssetClip(p: Project, asset: MediaAsset, opts: { trackId?: st
   return { project, clipId: id };
 }
 
+export const textDefaults = () => ({
+  weight: 700, italic: false, outlineColor: '#000000', outlineWidth: 0, shadow: true, angle: 0, scale: 1, opacity: 1,
+  keyframes: {}, transitionIn: null as Transition | null, transitionOut: null as Transition | null,
+});
+
 export function addTextClip(p: Project, start: number, text = 'Your text'): { project: Project; clipId: string } {
   const { p: project, track } = firstTrackOf(p, 'text');
   const id = uid('clip');
   const clip: TextClip = {
     id, type: 'text', start, duration: 3, text, fontFamily: 'Inter', fontSize: 72, color: '#ffffff',
-    background: '', bold: true, align: 'center', x: 0.5, y: 0.82, animation: 'fade',
+    background: '', bold: true, align: 'center', x: 0.5, y: 0.82, animation: 'fade', ...textDefaults(),
   };
   return {
     project: touch({
@@ -147,13 +182,18 @@ export function splitClip(p: Project, clipId: string, t: number): { project: Pro
   const newId = uid('clip');
   let left: Clip;
   let right: Clip;
-  if (clip.type === 'text') {
-    left = { ...clip, duration: t - start, };
-    right = { ...clip, id: newId, start: t, duration: end - t };
+  const at = t - start;
+  if (clip.type === 'text' || clip.type === 'image') {
+    left = { ...clip, duration: at, transitionOut: null, keyframes: retimeKeyframes(clip.keyframes, 0, at) };
+    right = { ...clip, id: newId, start: t, duration: end - t, transitionIn: null, keyframes: retimeKeyframes(clip.keyframes, at, end - t) };
   } else {
     const cut = sourceTime(clip, t);
     left = { ...clip, out: cut, fadeOut: 0 };
     right = { ...clip, id: newId, start: t, in: cut, fadeIn: 0 };
+    if (clip.type === 'video') {
+      left = { ...(left as VideoClip), transitionOut: null, keyframes: retimeKeyframes(clip.keyframes, 0, at) };
+      right = { ...(right as VideoClip), transitionIn: null, keyframes: retimeKeyframes(clip.keyframes, at, end - t) };
+    }
   }
   const project = touch({
     ...p,
@@ -220,12 +260,13 @@ export function moveClip(p: Project, clipId: string, start: number, toTrackId?: 
 export function trimClip(p: Project, clipId: string, edge: 'start' | 'end', t: number, assetDuration?: number): Project {
   return mapClip(p, clipId, (c) => {
     const end = clipEnd(c);
-    if (c.type === 'text') {
+    if (c.type === 'text' || c.type === 'image') {
       if (edge === 'start') {
         const ns = Math.min(Math.max(0, t), end - MIN_CLIP);
-        return { ...c, start: ns, duration: end - ns };
+        return { ...c, start: ns, duration: end - ns, keyframes: retimeKeyframes(c.keyframes, ns - c.start, end - ns) };
       }
-      return { ...c, duration: Math.max(MIN_CLIP, t - c.start) };
+      const nd = Math.max(MIN_CLIP, t - c.start);
+      return { ...c, duration: nd, keyframes: retimeKeyframes(c.keyframes, 0, nd) };
     }
     const maxOut = assetDuration ?? c.out;
     if (edge === 'start') {
@@ -234,7 +275,8 @@ export function trimClip(p: Project, clipId: string, edge: 'start' | 'end', t: n
       newIn = Math.min(Math.max(0, newIn), c.out - MIN_CLIP * c.speed);
       const ns = c.start + (newIn - c.in) / c.speed;
       if (ns < 0) return c;
-      return { ...c, in: newIn, start: ns };
+      const moved = { ...c, in: newIn, start: ns };
+      return c.type === 'video' ? { ...moved, keyframes: retimeKeyframes(c.keyframes, ns - c.start, end - ns) } as VideoClip : moved;
     }
     let newOut = c.in + (t - c.start) * c.speed;
     newOut = Math.max(c.in + MIN_CLIP * c.speed, Math.min(maxOut, newOut));
@@ -245,7 +287,7 @@ export function trimClip(p: Project, clipId: string, edge: 'start' | 'end', t: n
 /** Change speed while keeping the start fixed. */
 export function setSpeed(p: Project, clipId: string, speed: number): Project {
   const s = Math.min(4, Math.max(0.25, speed));
-  return mapClip(p, clipId, (c) => (c.type === 'text' ? c : { ...c, speed: s }));
+  return mapClip(p, clipId, (c) => (c.type === 'text' || c.type === 'image' ? c : { ...c, speed: s }));
 }
 
 /** Reorder a clip within its track: place it before/after neighbours and close gaps (magnetic). */
@@ -303,6 +345,116 @@ export function removeAsset(p: Project, assetId: string): Project {
   return touch({
     ...p,
     assets: p.assets.filter((a) => a.id !== assetId),
-    tracks: p.tracks.map((t) => ({ ...t, clips: t.clips.filter((c) => c.type === 'text' || c.assetId !== assetId) })),
+    tracks: p.tracks.map((t) => ({
+      ...t,
+      clips: t.clips
+        .filter((c) => c.type === 'text' || c.assetId !== assetId)
+        // clips that used this file as a LUT lose the LUT, not the clip
+        .map((c) => ((c.type === 'video' || c.type === 'image') && c.adjustments.lutAssetId === assetId ? { ...c, adjustments: { ...c.adjustments, lutAssetId: null } } : c)),
+    })),
   });
+}
+
+/** Tracks whose sound is heard, honouring mute and solo (if any audio-bearing track is soloed, only soloed tracks play). */
+export function audibleTrackIds(p: Project): Set<string> {
+  const bearing = p.tracks.filter((t) => t.type !== 'text');
+  const anySolo = bearing.some((t) => t.solo);
+  return new Set(bearing.filter((t) => !t.muted && (!anySolo || t.solo) && !(t.type === 'video' && t.hidden)).map((t) => t.id));
+}
+
+/**
+ * Cross-dissolve a clip with the clip right before it on the same track: the clip (and everything after
+ * it on that track) moves left by `d` so the two overlap, the clip fades in over the previous one and
+ * their audio cross-fades. Returns null when it is not possible (no neighbour, clips too short).
+ */
+export function addCrossDissolve(p: Project, clipId: string, d: number): Project | null {
+  const found = findClip(p, clipId);
+  if (!found || (found.clip.type !== 'video' && found.clip.type !== 'image')) return null;
+  const clips = [...found.track.clips].sort((a, b) => a.start - b.start);
+  const i = clips.findIndex((c) => c.id === clipId);
+  const prev = clips[i - 1];
+  if (!prev || (prev.type !== 'video' && prev.type !== 'image')) return null;
+  const cur = found.clip;
+  const gapToPrev = cur.start - clipEnd(prev);
+  if (gapToPrev > 0.05 || clipDuration(prev) <= d + MIN_CLIP || clipDuration(cur) <= d + MIN_CLIP) return null;
+  const shift = d + Math.min(0, gapToPrev); // already-overlapping clips need less shift
+  const later = new Set(clips.slice(i).map((c) => c.id));
+  return touch({
+    ...p,
+    tracks: p.tracks.map((t) => (t.id !== found.track.id ? t : sortClips({
+      ...t,
+      clips: t.clips.map((c) => {
+        if (c.id === prev.id && c.type === 'video') return { ...c, fadeOut: Math.max(c.fadeOut, d) };
+        if (!later.has(c.id)) return c;
+        let n = { ...c, start: Math.max(0, c.start - shift) } as Clip;
+        if (c.id === clipId) {
+          n = { ...(n as VideoClip | ImageClip), transitionIn: { type: 'dissolve', duration: d } };
+          if (n.type === 'video') n = { ...n, fadeIn: Math.max(n.fadeIn, d) };
+        }
+        return n;
+      }),
+    }))),
+  });
+}
+
+/**
+ * Remove source-time ranges (e.g. detected silences) from a video/audio clip. The kept parts are
+ * packed back-to-back from the clip's start and later clips on the same track move left by the
+ * removed time (ripple), so everything after stays in sync.
+ */
+export function removeSourceRanges(p: Project, clipId: string, ranges: [number, number][]): { project: Project; removed: number; pieces: number } {
+  const found = findClip(p, clipId);
+  if (!found || (found.clip.type !== 'video' && found.clip.type !== 'audio')) return { project: p, removed: 0, pieces: 0 };
+  const c = found.clip;
+  const cut = ranges.map(([a, b]) => [Math.max(c.in, a), Math.min(c.out, b)] as [number, number]).filter(([a, b]) => b - a > 0.01).sort((x, y) => x[0] - y[0]);
+  if (!cut.length) return { project: p, removed: 0, pieces: 1 };
+  const keep: [number, number][] = [];
+  let cur = c.in;
+  for (const [a, b] of cut) { if (a - cur >= MIN_CLIP) keep.push([cur, a]); cur = Math.max(cur, b); }
+  if (c.out - cur >= MIN_CLIP) keep.push([cur, c.out]);
+  if (!keep.length) return { project: p, removed: 0, pieces: 0 };
+  let t = c.start;
+  const pieces: Clip[] = keep.map(([a, b], i) => {
+    const piece = { ...c, id: i === 0 ? c.id : uid('clip'), start: t, in: a, out: b, fadeIn: i === 0 ? c.fadeIn : 0, fadeOut: i === keep.length - 1 ? c.fadeOut : 0 } as Clip;
+    t += (b - a) / c.speed;
+    return piece;
+  });
+  const removed = clipDuration(c) - (t - c.start);
+  const oldEnd = clipEnd(c);
+  return {
+    removed,
+    pieces: pieces.length,
+    project: touch({
+      ...p,
+      tracks: p.tracks.map((tr) => (tr.id !== found.track.id ? tr : sortClips({
+        ...tr,
+        clips: tr.clips.flatMap((x) => (x.id === clipId ? pieces : [x.start >= oldEnd - 1e-6 ? { ...x, start: Math.max(0, x.start - removed) } as Clip : x])),
+      }))),
+    }),
+  };
+}
+
+/** Split a clip at several timeline times (e.g. detected scene cuts). */
+export function splitAtTimes(p: Project, clipId: string, times: number[]): { project: Project; count: number } {
+  let project = p;
+  let target = clipId;
+  let count = 0;
+  for (const t of [...times].sort((a, b) => a - b)) {
+    const r = splitClip(project, target, t);
+    if (r.newClipId) { project = r.project; target = r.newClipId; count++; }
+  }
+  return { project, count };
+}
+
+/**
+ * Put a newly imported asset on the timeline. Video and audio append to their main track.
+ * Images append to the main video track when it is empty (photo slideshow); otherwise they go on
+ * the Overlay track at `at` (the playhead) so they sit on top of the video.
+ */
+export function placeAsset(p: Project, a: MediaAsset, at = 0): Project {
+  if (a.kind !== 'image') return addAssetClip(p, a).project;
+  const main = p.tracks.find((t) => t.type === 'video' && t.name !== 'Overlay');
+  if (!main || main.clips.length === 0 || main.clips.every((c) => c.type === 'image')) return addAssetClip(p, a).project;
+  const o = overlayTrack(p);
+  return addAssetClip(o.project, a, { trackId: o.trackId, start: at }).project;
 }

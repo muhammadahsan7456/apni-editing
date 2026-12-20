@@ -1,5 +1,5 @@
-import { ASPECT_PRESETS, type AspectPreset, type Project } from '../types/project';
-import { createTrack } from '../engine/timeline';
+import { ASPECT_PRESETS, type AspectPreset, type Clip, type Project, type Track } from '../types/project';
+import { createTrack, defaultAdjustments, defaultTransform, identityCurves, textDefaults } from '../engine/timeline';
 import { uid } from '../utils/id';
 import { sanitizeText } from '../utils/format';
 import { saveProject } from './storage';
@@ -12,7 +12,7 @@ export function newProject(name: string, aspect: AspectPreset = '16:9', fps = 30
     name: sanitizeText(name.trim(), 80) || 'Untitled project',
     createdAt: now,
     updatedAt: now,
-    version: 1,
+    version: 2,
     settings: { width, height, fps, background: '#000000' },
     assets: [],
     tracks: [createTrack('text', 1), createTrack('video', 1), createTrack('audio', 1)],
@@ -30,4 +30,25 @@ export function isValidProject(p: unknown): p is Project {
   if (!p || typeof p !== 'object') return false;
   const o = p as Record<string, unknown>;
   return typeof o.id === 'string' && Array.isArray(o.tracks) && Array.isArray(o.assets) && typeof o.settings === 'object';
+}
+
+/**
+ * Bring a project saved by an older version up to the current schema (v2) by filling
+ * every field that was added later with its neutral default. Never removes data.
+ */
+export function migrateProject(p: Project): Project {
+  const fixClip = (c: Clip): Clip => {
+    const visual = { keyframes: {}, transitionIn: null, transitionOut: null };
+    if (c.type === 'video' || c.type === 'image') {
+      const adj = Object.assign(defaultAdjustments(), c.adjustments);
+      adj.curves = Object.assign(identityCurves(), c.adjustments?.curves ?? {});
+      const tf = Object.assign(defaultTransform(), c.transform);
+      const base = Object.assign({}, visual, c, { adjustments: adj, transform: tf });
+      return c.type === 'video' ? Object.assign({ preservePitch: true }, base) as Clip : base as Clip;
+    }
+    if (c.type === 'audio') return Object.assign({ preservePitch: true }, c) as Clip;
+    return Object.assign(textDefaults(), { weight: c.bold ? 700 : 400 }, c) as Clip;
+  };
+  const fixTrack = (t: Track): Track => Object.assign({ locked: false, solo: false }, t, { clips: t.clips.map(fixClip) });
+  return { ...p, version: 2, tracks: p.tracks.map(fixTrack) };
 }

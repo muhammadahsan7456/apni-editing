@@ -7,10 +7,16 @@ import type { MediaAsset, MediaKind } from '../types/project';
 import { uid } from '../utils/id';
 
 export const MAX_FILE_BYTES = 4 * 1024 ** 3; // 4 GB
-export const ACCEPT = 'video/mp4,video/webm,video/quicktime,audio/mpeg,audio/wav,audio/x-wav,audio/ogg,audio/mp4,audio/aac,audio/flac,.mp4,.m4v,.mov,.webm,.mkv,.mp3,.wav,.ogg,.oga,.m4a,.aac,.flac';
+export const ACCEPT_VIDEO = 'video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm,.mkv';
+export const ACCEPT_AUDIO = 'audio/mpeg,audio/wav,audio/x-wav,audio/ogg,audio/mp4,audio/aac,audio/flac,.mp3,.wav,.ogg,.oga,.m4a,.aac,.flac';
+export const ACCEPT_IMAGE = 'image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp';
+export const ACCEPT = `${ACCEPT_VIDEO},${ACCEPT_AUDIO},${ACCEPT_IMAGE}`;
+export const MAX_IMAGE_BYTES = 50 * 1024 ** 2; // 50 MB
+export const MAX_IMAGE_PIXELS = 8192 * 8192;
 
 const VIDEO_EXT = ['mp4', 'm4v', 'mov', 'webm', 'mkv'];
 const AUDIO_EXT = ['mp3', 'wav', 'ogg', 'oga', 'm4a', 'aac', 'flac'];
+const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'webp'];
 
 export class MediaImportError extends Error {}
 
@@ -29,14 +35,18 @@ export async function sniffContainer(file: Blob): Promise<string | null> {
   if (str(0, 4) === 'OggS') return 'ogg';
   if (str(0, 4) === 'fLaC') return 'flac';
   if (str(0, 3) === 'ID3') return 'mp3';
+  if (b[0] === 0x89 && str(1, 4) === 'PNG') return 'png';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpeg';
+  if (str(0, 4) === 'RIFF' && str(8, 12) === 'WEBP') return 'webp';
   if (b[0] === 0xff && (b[1] & 0xe0) === 0xe0) return (b[1] & 0x06) === 0 ? 'adts' : 'mp3';
   return null;
 }
 
 const APP_MEDIA_MIME = ['application/ogg', 'application/octet-stream', 'application/x-matroska', 'application/mp4'];
 export function isMediaMime(type: string): boolean {
-  return /^(video|audio)\//.test(type) || APP_MEDIA_MIME.includes(type);
+  return /^(video|audio)\//.test(type) || /^image\/(png|jpeg|webp)$/.test(type) || APP_MEDIA_MIME.includes(type);
 }
+const IMAGE_CONTAINERS = ['png', 'jpeg', 'webp'];
 
 export async function validateFile(file: File): Promise<MediaKind> {
   if (file.size === 0) throw new MediaImportError(`"${file.name}" is empty.`);
@@ -44,7 +54,9 @@ export async function validateFile(file: File): Promise<MediaKind> {
   const e = ext(file.name);
   const isVideoExt = VIDEO_EXT.includes(e);
   const isAudioExt = AUDIO_EXT.includes(e);
-  if (!isVideoExt && !isAudioExt) throw new MediaImportError(`"${file.name}" is not a supported format. Use MP4, MOV, WebM, MP3, WAV, M4A, OGG or FLAC.`);
+  const isImageExt = IMAGE_EXT.includes(e);
+  if (!isVideoExt && !isAudioExt && !isImageExt) throw new MediaImportError(`"${file.name}" is not a supported format. Use MP4, MOV, WebM, MP3, WAV, M4A, OGG, FLAC, PNG, JPG or WebP.`);
+  if (isImageExt && file.size > MAX_IMAGE_BYTES) throw new MediaImportError(`"${file.name}" is larger than 50 MB. Please use a smaller image.`);
   // Browsers report different MIME types for the same file (Firefox: .ogg = application/ogg),
   // so the MIME check only rejects clearly non-media types; magic bytes below are the real check.
   if (file.type && !isMediaMime(file.type)) {
@@ -52,7 +64,8 @@ export async function validateFile(file: File): Promise<MediaKind> {
   }
   const container = await sniffContainer(file);
   if (!container) throw new MediaImportError(`"${file.name}" has an unrecognised or damaged file header.`);
-  return isVideoExt ? 'video' : 'audio';
+  if (isImageExt !== IMAGE_CONTAINERS.includes(container)) throw new MediaImportError(`"${file.name}" has the wrong extension for its contents.`);
+  return isImageExt ? 'image' : isVideoExt ? 'video' : 'audio';
 }
 
 /** Read duration, dimensions and codec support with mediabunny (reads headers only, not the whole file). */
@@ -129,8 +142,35 @@ export async function makeWaveform(file: Blob, bins = 400): Promise<number[] | u
   }
 }
 
+/** Decode an image once to check it and make a thumbnail (keeps transparency in PNG/WebP). */
+async function probeImage(file: Blob): Promise<{ width: number; height: number; thumbnail: string | undefined }> {
+  let bmp: ImageBitmap;
+  try { bmp = await createImageBitmap(file); } catch { throw new MediaImportError('This image could not be decoded. It may be damaged.'); }
+  try {
+    if (bmp.width * bmp.height > MAX_IMAGE_PIXELS) throw new MediaImportError('This image is too large (max 8192 × 8192 pixels).');
+    const w = 240, h = Math.max(1, Math.round((240 * bmp.height) / Math.max(1, bmp.width)));
+    let thumbnail: string | undefined;
+    try {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      c.getContext('2d')!.drawImage(bmp, 0, 0, w, h);
+      thumbnail = c.toDataURL('image/png');
+    } catch { thumbnail = undefined; }
+    return { width: bmp.width, height: bmp.height, thumbnail };
+  } finally {
+    bmp.close();
+  }
+}
+
 export async function importFile(file: File): Promise<MediaAsset> {
   const kind = await validateFile(file);
+  if (kind === 'image') {
+    const img = await probeImage(file);
+    return {
+      id: uid('asset'), name: file.name.slice(0, 120), kind, mimeType: file.type || 'image/png', size: file.size,
+      duration: 0, width: img.width, height: img.height, hasAudio: false, thumbnail: img.thumbnail, createdAt: Date.now(),
+    };
+  }
   let meta;
   try {
     meta = await probe(file, kind);

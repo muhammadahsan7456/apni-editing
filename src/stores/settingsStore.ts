@@ -8,7 +8,7 @@ interface SettingsState {
   theme: Theme;
   mode: EditorMode;
   autosave: boolean;
-  defaultExport: '720p' | '1080p';
+  defaultExport: '720p' | '1080p' | '1440p' | '2160p';
   setTheme: (t: Theme) => void;
   setMode: (m: EditorMode) => void;
   setAutosave: (v: boolean) => void;

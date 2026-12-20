@@ -6,12 +6,19 @@
  */
 import {
   ALL_FORMATS, AudioSample, AudioSampleSink, AudioSampleSource, BlobSource, BufferTarget, CanvasSink,
-  CanvasSource, Input, Mp4OutputFormat, Output, QUALITY_HIGH, QUALITY_MEDIUM, StreamTarget,
-  getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, type StreamTargetChunk, type Target, type WrappedCanvas,
+  CanvasSource, Input, Mp4OutputFormat, Output, QUALITY_HIGH, QUALITY_LOW, QUALITY_MEDIUM, QUALITY_VERY_HIGH, StreamTarget,
+  getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, type InputAudioTrack, type Quality, type StreamTargetChunk, type Target, type WrappedCanvas,
 } from 'mediabunny';
-import type { AudioClip, Project, VideoClip } from '../types/project';
+import type { AudioClip, Project, VideoClip, VisualClip } from '../types/project';
 import { drawFrame, type FrameSource } from '../engine/render';
-import { clipEnd, clipGainAt, projectDuration } from '../engine/timeline';
+import { audibleTrackIds, clipEnd, clipGainAt, projectDuration } from '../engine/timeline';
+import { ColorProcessor } from '../engine/color';
+import { parseCube } from '../utils/lut';
+import { timeStretch } from '../utils/timestretch';
+
+export type VideoCodecChoice = 'auto' | 'avc' | 'hevc' | 'vp9' | 'av1';
+export type AudioCodecChoice = 'auto' | 'aac' | 'opus';
+export type QualityChoice = 'low' | 'medium' | 'high' | 'very-high';
 
 export interface ExportRequest {
   type: 'start';
@@ -20,8 +27,16 @@ export interface ExportRequest {
   width: number;
   height: number;
   fps: number;
-  quality: 'high' | 'medium';
+  quality: QualityChoice;
+  /** explicit video bitrate in bits/s; overrides `quality` when set */
+  bitrate?: number;
+  videoCodec?: VideoCodecChoice;
+  audioCodec?: AudioCodecChoice;
 }
+
+const QUALITY: Record<QualityChoice, Quality> = { low: QUALITY_LOW, medium: QUALITY_MEDIUM, high: QUALITY_HIGH, 'very-high': QUALITY_VERY_HIGH };
+/** Longest clip (source seconds) whose audio is pitch-preserved in memory; longer clips are resampled. */
+const MAX_STRETCH_SECONDS = 600;
 
 export type ExportMessage =
   | { type: 'progress'; phase: 'audio' | 'video' | 'finalizing'; value: number }
@@ -44,11 +59,14 @@ self.onmessage = async (e: MessageEvent<ExportRequest | { type: 'cancel' }>) => 
     return;
   }
   canceled = false;
+  stretched.clear();
   try {
     await runExport(e.data);
   } catch (err) {
     if (canceled) post({ type: 'canceled' });
     else post({ type: 'error', message: err instanceof Error ? err.message : String(err) });
+  } finally {
+    stretched.clear();
   }
 };
 
@@ -75,8 +93,14 @@ async function runExport(req: ExportRequest) {
     return inp;
   };
 
-  const videoCodec = await getFirstEncodableVideoCodec(['avc', 'vp9', 'av1', 'hevc'], { width: W, height: H });
-  if (!videoCodec) throw new Error(`This browser can't encode ${W}x${H} video. Try 720p or a Chromium-based browser.`);
+  const wantV = req.videoCodec && req.videoCodec !== 'auto' ? [req.videoCodec] : ['avc', 'vp9', 'av1', 'hevc'] as const;
+  const videoCodec = await getFirstEncodableVideoCodec([...wantV], { width: W, height: H });
+  if (!videoCodec) {
+    throw new Error(req.videoCodec && req.videoCodec !== 'auto'
+      ? `This browser can't encode ${req.videoCodec.toUpperCase()} at ${W}x${H}. Choose "Auto" or a lower resolution.`
+      : `This browser can't encode ${W}x${H} video. Try a lower resolution or a Chromium-based browser.`);
+  }
+  const quality: Quality | number = req.bitrate && req.bitrate > 0 ? req.bitrate : QUALITY[req.quality] ?? QUALITY_HIGH;
 
   const sink = await createTarget();
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: sink.kind === 'opfs' ? false : 'in-memory' }), target: sink.target });
@@ -86,7 +110,7 @@ async function runExport(req: ExportRequest) {
   const ctx = canvas.getContext('2d', { alpha: false })!;
   const videoSource = new CanvasSource(canvas, {
     codec: videoCodec,
-    bitrate: req.quality === 'high' ? QUALITY_HIGH : QUALITY_MEDIUM,
+    bitrate: quality,
     keyFrameInterval: 2,
   });
   output.addVideoTrack(videoSource, { frameRate: fps });
@@ -94,10 +118,11 @@ async function runExport(req: ExportRequest) {
   // ---------- AUDIO MIX ----------
   const assetsById = new Map(project.assets.map((a) => [a.id, a]));
   const audible: (VideoClip | AudioClip)[] = [];
+  const audibleTracks = audibleTrackIds(project);
   for (const tr of project.tracks) {
-    if (tr.muted || tr.type === 'text' || (tr.type === 'video' && tr.hidden)) continue;
+    if (!audibleTracks.has(tr.id)) continue;
     for (const c of tr.clips) {
-      if (c.type === 'text' || c.muted || c.volume <= 0) continue;
+      if ((c.type !== 'video' && c.type !== 'audio') || c.muted || c.volume <= 0) continue;
       const a = assetsById.get(c.assetId);
       if (a?.hasAudio) audible.push(c);
     }
@@ -105,7 +130,9 @@ async function runExport(req: ExportRequest) {
   let audioCodec: string | null = null;
   let audioSource: AudioSampleSource | null = null;
   if (audible.length) {
-    audioCodec = await getFirstEncodableAudioCodec(['aac', 'opus'], { numberOfChannels: 2, sampleRate: SAMPLE_RATE });
+    const wantA = req.audioCodec && req.audioCodec !== 'auto' ? [req.audioCodec] : ['aac', 'opus'] as const;
+    audioCodec = await getFirstEncodableAudioCodec([...wantA], { numberOfChannels: 2, sampleRate: SAMPLE_RATE });
+    if (!audioCodec && req.audioCodec && req.audioCodec !== 'auto') throw new Error(`This browser can't encode ${req.audioCodec.toUpperCase()} audio. Choose "Auto".`);
     if (audioCodec) {
       audioSource = new AudioSampleSource({ codec: audioCodec as 'aac' | 'opus', bitrate: QUALITY_HIGH });
       output.addAudioTrack(audioSource);
@@ -146,7 +173,30 @@ async function runExport(req: ExportRequest) {
   const iterators = new Map<string, AsyncGenerator<WrappedCanvas | null, void, unknown>>();
   const current = new Map<string, FrameSource | null>();
   const videoClips: VideoClip[] = [];
-  for (const tr of project.tracks) if (tr.type === 'video' && !tr.hidden) for (const c of tr.clips) if (c.type === 'video') videoClips.push(c);
+  const imageClips: VisualClip[] = [];
+  for (const tr of project.tracks) if (tr.type === 'video' && !tr.hidden) for (const c of tr.clips) {
+    if (c.type === 'video') videoClips.push(c);
+    else if (c.type === 'image') imageClips.push(c);
+  }
+  // still images: decode each once
+  const bitmaps = new Map<string, ImageBitmap>();
+  for (const c of imageClips) {
+    if (c.type !== 'image' || bitmaps.has(c.assetId)) continue;
+    const blob = media[c.assetId];
+    if (!blob) throw new Error('An image used in this project is missing from storage. Re-import it.');
+    bitmaps.set(c.assetId, await createImageBitmap(blob));
+  }
+  // colour grading (GPU) + LUTs
+  const color = new ColorProcessor();
+  const gpu = color.available ? color : null;
+  if (gpu) {
+    for (const tr of project.tracks) for (const c of tr.clips) {
+      if ((c.type === 'video' || c.type === 'image') && c.adjustments.lutAssetId && !gpu.hasLut(c.adjustments.lutAssetId)) {
+        const blob = media[c.adjustments.lutAssetId];
+        if (blob) gpu.setLut(c.adjustments.lutAssetId, parseCube(await blob.text()));
+      }
+    }
+  }
 
   const frameTimes = (c: VideoClip) => {
     const ts: number[] = [];
@@ -184,7 +234,10 @@ async function runExport(req: ExportRequest) {
       const wc = r.done ? null : r.value;
       if (wc) current.set(c.id, { image: wc.canvas, width: wc.canvas.width, height: wc.canvas.height });
     }
-    drawFrame(ctx, W, H, project, t, (c) => current.get(c.id) ?? null);
+    drawFrame(ctx, W, H, project, t, (c) => {
+      if (c.type === 'image') { const b = bitmaps.get(c.assetId); return b ? { image: b, width: b.width, height: b.height } : null; }
+      return current.get(c.id) ?? null;
+    }, { color: gpu });
     await videoSource.add(t, frameDur);
     for (const c of videoClips) {
       if (i === Math.ceil(clipEnd(c) * fps - 1e-6) - 1) {
@@ -196,6 +249,7 @@ async function runExport(req: ExportRequest) {
     if (i % 5 === 0) post({ type: 'progress', phase: 'video', value: i / totalFrames });
   }
   videoSource.close();
+  for (const b of bitmaps.values()) b.close();
 
   post({ type: 'progress', phase: 'finalizing', value: 1 });
   await output.finalize();
@@ -236,6 +290,49 @@ async function createTarget(): Promise<{ kind: 'opfs' | 'memory'; target: Target
   }
 }
 
+/** Pitch-preserved audio of whole clips (speed != 1), computed once per export. */
+const stretched = new Map<string, { sr: number; ch: Float32Array[] } | null>();
+
+async function decodeRange(track: InputAudioTrack, a: number, b: number): Promise<{ sr: number; ch: Float32Array[] }> {
+  const sink = new AudioSampleSink(track);
+  const parts: { ts: number; ch: Float32Array[] }[] = [];
+  let sr = 48000;
+  for await (const sample of sink.samples(a, b)) {
+    if (canceled) { sample.close(); throw new Error('canceled'); }
+    sr = sample.sampleRate;
+    const ch: Float32Array[] = [];
+    for (let p = 0; p < Math.min(sample.numberOfChannels, 2); p++) {
+      const buf = new Float32Array(sample.numberOfFrames);
+      sample.copyTo(buf, { planeIndex: p, format: 'f32-planar' });
+      ch.push(buf);
+    }
+    if (ch.length === 1) ch.push(ch[0]);
+    parts.push({ ts: sample.timestamp, ch });
+    sample.close();
+  }
+  const n = Math.max(1, Math.round((b - a) * sr));
+  const out = [new Float32Array(n), new Float32Array(n)];
+  for (const part of parts) {
+    const off = Math.round((part.ts - a) * sr);
+    for (let c = 0; c < 2; c++) {
+      const src = part.ch[c];
+      for (let i = 0; i < src.length; i++) { const o = off + i; if (o >= 0 && o < n) out[c][o] = src[i]; }
+    }
+  }
+  return { sr, ch: out };
+}
+
+async function stretchedFor(c: VideoClip | AudioClip, track: InputAudioTrack) {
+  if (stretched.has(c.id)) return stretched.get(c.id)!;
+  let r: { sr: number; ch: Float32Array[] } | null = null;
+  if (c.out - c.in <= MAX_STRETCH_SECONDS) {
+    const d = await decodeRange(track, c.in, c.out);
+    r = { sr: d.sr, ch: timeStretch(d.ch, c.speed, d.sr) };
+  }
+  stretched.set(c.id, r);
+  return r;
+}
+
 /** Decode the part of a clip that falls inside [wStart, wEnd) and add it (speed, volume, fades) into the window buffers. */
 async function mixClipWindow(c: VideoClip | AudioClip, input: Input, L: Float32Array, R: Float32Array, wStart: number, wEnd: number) {
   const track = await input.getPrimaryAudioTrack();
@@ -243,6 +340,25 @@ async function mixClipWindow(c: VideoClip | AudioClip, input: Input, L: Float32A
   const a = Math.max(wStart, c.start);
   const b = Math.min(wEnd, clipEnd(c));
   if (b <= a) return;
+  if (c.speed !== 1 && c.preservePitch !== false) {
+    const st = await stretchedFor(c, track);
+    if (st) {
+      const n = L.length;
+      const oA = Math.max(0, Math.floor((a - wStart) * SAMPLE_RATE));
+      const oB = Math.min(n, Math.ceil((b - wStart) * SAMPLE_RATE));
+      const len = st.ch[0].length;
+      for (let o = oA; o < oB; o++) {
+        const t = wStart + o / SAMPLE_RATE;
+        const pos = (t - c.start) * st.sr;
+        const i0 = Math.floor(pos);
+        if (i0 < 0 || i0 >= len) continue;
+        const i1 = Math.min(len - 1, i0 + 1), frac = pos - i0, g = clipGainAt(c, t);
+        L[o] += (st.ch[0][i0] + (st.ch[0][i1] - st.ch[0][i0]) * frac) * g;
+        R[o] += (st.ch[1][i0] + (st.ch[1][i1] - st.ch[1][i0]) * frac) * g;
+      }
+      return;
+    }
+  }
   const srcA = c.in + (a - c.start) * c.speed;
   const srcB = Math.min(c.out, c.in + (b - c.start) * c.speed);
   const sink = new AudioSampleSink(track);

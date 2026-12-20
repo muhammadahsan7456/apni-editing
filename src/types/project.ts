@@ -4,7 +4,8 @@
  * Times are in seconds.
  */
 
-export type MediaKind = 'video' | 'audio';
+/** 'lut' = a colour look-up table (.cube) used by clip colour grading. */
+export type MediaKind = 'video' | 'audio' | 'image' | 'lut';
 
 export interface MediaAsset {
   id: string;
@@ -21,6 +22,10 @@ export interface MediaAsset {
   createdAt: number;
 }
 
+/** Output values (0..1) of a tone curve at inputs 25 %, 50 %, 75 % (identity = [0.25, 0.5, 0.75]). */
+export type CurvePoints = [number, number, number];
+export interface Curves { master: CurvePoints; r: CurvePoints; g: CurvePoints; b: CurvePoints }
+
 export interface Adjustments {
   brightness: number; // -100..100
   contrast: number; // -100..100
@@ -28,15 +33,29 @@ export interface Adjustments {
   exposure: number; // -100..100
   blur: number; // 0..20 px
   filter: FilterPreset;
+  // --- colour grading (GPU pass, v2) ---
+  temperature: number; // -100 (cool) .. 100 (warm)
+  tint: number; // -100 (green) .. 100 (magenta)
+  highlights: number; // -100..100
+  shadows: number; // -100..100
+  red: number; // -100..100 channel gain
+  green: number;
+  blue: number;
+  curves: Curves;
+  lutAssetId: string | null;
+  lutIntensity: number; // 0..1
+  vignette: number; // 0..100
 }
 
-export type FilterPreset = 'none' | 'mono' | 'sepia' | 'warm' | 'cool' | 'vivid' | 'fade';
+export type FilterPreset = 'none' | 'mono' | 'sepia' | 'warm' | 'cool' | 'vivid' | 'fade' | 'noir' | 'golden' | 'teal-orange' | 'vintage';
 
 export interface Transform {
   scale: number; // 0.1..4
-  x: number; // offset in output pixels, relative to center
+  x: number; // offset in output pixels (at 1080p reference), relative to center
   y: number;
-  rotation: 0 | 90 | 180 | 270;
+  rotation: 0 | 90 | 180 | 270; // orientation fix
+  angle: number; // free rotation in degrees (-180..180)
+  opacity: number; // 0..1
   flipH: boolean;
   // crop as fractions of the source (0..1)
   crop: { left: number; top: number; right: number; bottom: number };
@@ -47,7 +66,22 @@ interface ClipBase {
   start: number; // timeline position (s)
 }
 
-export interface VideoClip extends ClipBase {
+export type Ease = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out';
+/** t = seconds from the clip start; v = value in the property's own units. */
+export interface Keyframe { t: number; v: number; ease: Ease }
+export type AnimProp = 'x' | 'y' | 'scale' | 'angle' | 'opacity';
+export type Keyframes = Partial<Record<AnimProp, Keyframe[]>>;
+
+export type TransitionType = 'fade' | 'dissolve' | 'slide-left' | 'slide-right' | 'slide-up' | 'slide-down' | 'wipe' | 'zoom';
+export interface Transition { type: TransitionType; duration: number }
+
+interface VisualProps {
+  keyframes: Keyframes;
+  transitionIn: Transition | null;
+  transitionOut: Transition | null;
+}
+
+export interface VideoClip extends ClipBase, VisualProps {
   type: 'video';
   assetId: string;
   in: number; // source in-point (s)
@@ -57,6 +91,16 @@ export interface VideoClip extends ClipBase {
   muted: boolean;
   fadeIn: number;
   fadeOut: number;
+  preservePitch: boolean;
+  adjustments: Adjustments;
+  transform: Transform;
+}
+
+/** A still image (PNG/JPG/WebP, transparency kept) or sticker placed on a video track (layer). */
+export interface ImageClip extends ClipBase, VisualProps {
+  type: 'image';
+  assetId: string;
+  duration: number;
   adjustments: Adjustments;
   transform: Transform;
 }
@@ -71,11 +115,12 @@ export interface AudioClip extends ClipBase {
   muted: boolean;
   fadeIn: number;
   fadeOut: number;
+  preservePitch: boolean;
 }
 
 export type TextAnimation = 'none' | 'fade' | 'slide-up' | 'pop' | 'typewriter';
 
-export interface TextClip extends ClipBase {
+export interface TextClip extends ClipBase, VisualProps {
   type: 'text';
   duration: number;
   text: string;
@@ -88,9 +133,19 @@ export interface TextClip extends ClipBase {
   x: number; // 0..1 of width (anchor)
   y: number; // 0..1 of height
   animation: TextAnimation;
+  weight: number; // 100..900
+  italic: boolean;
+  outlineColor: string;
+  outlineWidth: number; // px at 1080 reference, 0 = none
+  shadow: boolean;
+  angle: number; // degrees
+  scale: number;
+  opacity: number; // 0..1
 }
 
-export type Clip = VideoClip | AudioClip | TextClip;
+export type Clip = VideoClip | AudioClip | TextClip | ImageClip;
+export type VisualClip = VideoClip | ImageClip;
+export type MediaClip = VideoClip | AudioClip | ImageClip;
 export type TrackType = 'video' | 'audio' | 'text';
 
 export interface Track {
@@ -99,6 +154,8 @@ export interface Track {
   name: string;
   muted: boolean;
   hidden: boolean;
+  locked: boolean;
+  solo: boolean;
   clips: Clip[];
 }
 
@@ -114,7 +171,7 @@ export interface Project {
   name: string;
   createdAt: number;
   updatedAt: number;
-  version: 1;
+  version: 2;
   settings: ProjectSettings;
   assets: MediaAsset[];
   tracks: Track[];
