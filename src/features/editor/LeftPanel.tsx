@@ -16,12 +16,14 @@ import { ConfirmDialog } from '../../components/ui/Dialog';
 import { ComingSoonBadge } from '../../components/ui/ComingSoon';
 import { useEngine } from './context';
 import { addText } from './actions';
+import { SubtitlesPanel } from '../subtitles/SubtitlesPanel';
 
-type Tab = 'media' | 'audio' | 'text' | 'stickers' | 'filters' | 'effects' | 'smart';
+type Tab = 'media' | 'audio' | 'text' | 'captions' | 'stickers' | 'filters' | 'effects' | 'smart';
 const TABS: { id: Tab; label: string; icon: typeof Film }[] = [
   { id: 'media', label: 'Media', icon: Film },
   { id: 'audio', label: 'Audio', icon: Music2 },
   { id: 'text', label: 'Text', icon: Type },
+  { id: 'captions', label: 'Subtitles', icon: Captions },
   { id: 'stickers', label: 'Stickers', icon: StickerIcon },
   { id: 'filters', label: 'Filters', icon: Palette },
   { id: 'effects', label: 'Effects', icon: Wand2 },
@@ -45,6 +47,7 @@ export function LeftPanel() {
         {tab === 'media' && <MediaTab kind="video" />}
         {tab === 'audio' && <MediaTab kind="audio" />}
         {tab === 'text' && <TextTab />}
+        {tab === 'captions' && <SubtitlesPanel />}
         {tab === 'stickers' && <StickersTab />}
         {tab === 'filters' && <FiltersTab />}
         {tab === 'effects' && <EffectsTab />}
@@ -357,8 +360,8 @@ function SmartTab() {
         </>
       )}
       <div className="rounded-lg border border-ink-800 p-3 text-xs text-ink-400">
-        <div className="mb-1 flex items-center gap-2 font-medium text-ink-200"><Captions size={14} className="text-saffron-400" /> Auto subtitles & background removal <ComingSoonBadge label="Planned" /></div>
-        These need an on-device AI model (about 40–150 MB download). They are planned and will always ask before downloading anything.
+        <div className="mb-1 flex items-center gap-2 font-medium text-ink-200">Background removal <ComingSoonBadge label="Planned" /></div>
+        Needs an on-device segmentation model. Auto subtitles are available in the Subtitles tab.
       </div>
     </div>
   );

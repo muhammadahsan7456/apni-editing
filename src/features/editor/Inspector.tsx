@@ -1,3 +1,4 @@
+import { FONTS } from './fonts';
 import { useRef, useState } from 'react';
 import { RotateCw, FlipHorizontal, RotateCcw, VolumeX, Volume2, Diamond, ChevronLeft, ChevronRight, Lock, Upload, X, Layers } from 'lucide-react';
 import type {
@@ -380,7 +381,6 @@ function AudioProps({ clip, hasAudio }: { clip: VideoClip | AudioClip; hasAudio:
 
 /* ---------------------------------------------------------------- text */
 
-const FONTS = ['Inter', 'Arial', 'Segoe UI', 'Georgia', 'Impact', 'Trebuchet MS', 'Verdana', 'Courier New', 'Times New Roman'];
 const ANIMS: TextAnimation[] = ['none', 'fade', 'slide-up', 'pop', 'typewriter'];
 
 function TextProps({ clip }: { clip: TextClip }) {

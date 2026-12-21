@@ -156,6 +156,8 @@ export interface Track {
   hidden: boolean;
   locked: boolean;
   solo: boolean;
+  /** Special purpose: the auto/imported subtitle track. */
+  role?: 'subtitles';
   clips: Clip[];
 }
 

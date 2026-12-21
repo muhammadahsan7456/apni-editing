@@ -56,6 +56,7 @@
   .chip-on { @apply border-ember-500/70 bg-ember-500/15 text-ember-300; }
   .btn-icon { @apply inline-grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-ink-700/70 bg-ink-850 text-ink-300 transition-colors hover:border-ink-500 hover:text-white disabled:opacity-30; }
   .btn-secondary { @apply inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-ink-700 bg-ink-850 px-3 text-xs font-medium text-ink-100 transition-colors hover:border-ink-500 hover:bg-ink-800 disabled:opacity-40; }
+  .btn-primary { background-image: linear-gradient(115deg, var(--color-ember-500), var(--color-saffron-400)); @apply inline-flex items-center justify-center gap-2 rounded-lg font-semibold text-ink-950 shadow-[0_6px_24px_-10px_rgba(255,107,61,0.8)] transition hover:brightness-110 active:brightness-95 disabled:opacity-40; }
   .kbd { @apply rounded border border-ink-600 bg-ink-800 px-1 font-mono text-[10px] text-ink-200; }
   .card { @apply rounded-2xl border border-ink-800 bg-ink-900/80 transition-colors; }
   .surface { @apply bg-ink-900; }

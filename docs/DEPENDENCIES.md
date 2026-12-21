@@ -31,3 +31,10 @@ All dependencies are free and open-source. `npm audit`: 0 vulnerabilities (2026-
 
 ## Codec / patent note
 Exports use the browser's built-in encoders (H.264 / AAC on Chrome & Edge). The browser vendor licenses those codecs; the app ships no codec of its own. Get legal advice before large-scale commercial launch.
+
+## Added in 0.3.0
+| Package | Version | Licence | Why |
+|---|---|---|---|
+| @huggingface/transformers | 4.3.2 | Apache-2.0 | Runs the Whisper speech model in the browser (ONNX Runtime Web, WebAssembly) for auto subtitles. Only loaded inside the subtitle worker, so the main app bundle is unchanged. Brings onnxruntime-web (MIT) and, for Node only, onnxruntime-node and sharp (not used by the app, ~300 MB in node_modules). |
+
+Model (not an npm package): onnx-community/whisper-base, q8 (encoder 23 MB + decoder 54 MB), MIT licence (OpenAI Whisper). Downloaded at runtime only after consent.

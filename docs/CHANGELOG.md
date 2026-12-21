@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased (0.3.0 in progress)
+Added (tested in Chromium + Firefox on Linux)
+- Auto subtitles: on-device speech recognition with Whisper Base (multilingual, quantised, ~77 MB, MIT) running in ONNX Runtime Web via transformers.js inside a Web Worker. Audio never leaves the device; the model is downloaded once from huggingface.co only after the user confirms, then cached by the browser. Languages: English, Urdu, Hindi, Arabic, Punjabi, Bengali, Turkish, Spanish, French, German (chosen by the user; no auto-detect).
+- Subtitles panel: pick the clip and language, progress for download / reading audio / recognising, cancel; editable text and start/end times per subtitle; click to jump; delete; sync shift (±0.1 s for all); style presets (Classic, Boxed, Bold yellow, Minimal), font, size, position, outline, colour, box, bold.
+- Subtitles live on a dedicated "Subtitles" text track, so they can be moved, trimmed, split and undone on the timeline, saved with the project and burned into the exported MP4.
+- SRT import (also simple WebVTT) and SRT export.
+Security
+- CSP: `wasm-unsafe-eval` added for WebAssembly; `connect-src` allows huggingface.co / *.hf.co for the user-approved model download only.
+
 ## 0.2.0 — 2026-12-20 — Creative tools
 Added (completed and tested in Chromium + Firefox on Linux, see QA_REPORT)
 - Image layers: import PNG/JPEG/WebP (magic-byte check, 50 MB / 8192 px limits). Images go on an Overlay track on top of video (or the main track for a photo-only project), default 5 s, resizable/rotatable/opacity.

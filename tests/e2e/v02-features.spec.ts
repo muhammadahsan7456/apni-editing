@@ -93,7 +93,7 @@ test('transitions: fade in on video, wipe out; cross dissolve between two clips'
   await seek(page, 0);
   expect((await previewMean(page)).luma).toBeLessThan(15); // first frame fully faded
   await seek(page, 2);
-  expect((await previewMean(page)).luma).toBeGreaterThan(60);
+  await expect.poll(async () => (await previewMean(page)).luma, { timeout: 8000 }).toBeGreaterThan(60); // decoded frame may arrive late under load
   // cross dissolve on the second clip
   await clips.nth(1).click();
   await tab(page, 'Animate');

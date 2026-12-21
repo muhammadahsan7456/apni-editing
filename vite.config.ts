@@ -10,12 +10,13 @@ const csp = (): Plugin => ({
   transformIndexHtml(html) {
     const policy = [
       "default-src 'self'",
-      "script-src 'self'",
+      "script-src 'self' 'wasm-unsafe-eval'",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:",
       "media-src 'self' blob:",
       "worker-src 'self' blob:",
-      "connect-src 'self' blob: data:",
+      // huggingface.co (+ its file CDNs) only for the one-time, user-approved speech model download
+      "connect-src 'self' blob: data: https://huggingface.co https://*.huggingface.co https://*.hf.co",
       "font-src 'self' data:",
       "object-src 'none'",
       "base-uri 'self'",

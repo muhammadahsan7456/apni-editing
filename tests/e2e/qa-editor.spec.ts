@@ -204,7 +204,7 @@ test.describe('editor QA', () => {
   test('text overlay: content, style, position, animation, rendered in preview', async ({ page }) => {
     await newProjectWith(page, ['sample-vp9.webm']);
     await page.getByRole('button', { name: 'Text', exact: true }).click();
-    await page.getByRole('button', { name: /Subtitle/ }).click();
+    await page.getByRole('button', { name: /^Subtitle / }).click();
     await page.getByLabel('Text', { exact: true }).fill('Assalam o Alaikum');
     await page.getByLabel('Text', { exact: true }).blur();
     await page.getByLabel('Font').selectOption('Georgia');
