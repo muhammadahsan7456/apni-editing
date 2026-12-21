@@ -3,6 +3,7 @@
  */
 import { canEncodeAudio, canEncodeVideo } from 'mediabunny';
 import type { Project } from '../types/project';
+import { ASPECT_PRESETS } from '../types/project';
 import type { AudioCodecChoice, ExportMessage, ExportRequest, QualityChoice, VideoCodecChoice } from '../workers/export.worker';
 import { getMedia } from './storage';
 
@@ -27,10 +28,10 @@ export interface EncoderSupport {
 }
 
 /** Ask the browser which resolutions and codecs it can actually encode (no guessing). */
-export async function probeEncoders(project: Project): Promise<EncoderSupport> {
+export async function probeEncoders(project: Project, shape: OutputShape = 'project'): Promise<EncoderSupport> {
   const presets = {} as EncoderSupport['presets'];
   for (const k of Object.keys(EXPORT_PRESETS) as ExportPreset[]) {
-    const s = presetSize(project, k);
+    const s = presetSize(project, k, shape);
     let ok = false;
     for (const c of ['avc', 'vp9', 'av1', 'hevc'] as const) {
       try { if (await canEncodeVideo(c, { width: s.width, height: s.height })) { ok = true; break; } } catch { /* unsupported */ }
@@ -46,9 +47,13 @@ export async function probeEncoders(project: Project): Promise<EncoderSupport> {
 }
 export type ExportPreset = keyof typeof EXPORT_PRESETS;
 
-/** Output size for a preset keeping the project's aspect ratio (short side = preset). */
-export function presetSize(project: Project, preset: ExportPreset) {
-  const { width, height } = project.settings;
+/** Output frame shape: the project's own, or a social format (the video is fitted or cropped into it). */
+export type OutputShape = 'project' | '16:9' | '9:16' | '1:1' | '4:5';
+export type Reframe = 'fit' | 'fill';
+
+/** Output size for a preset (short side = preset) in the project's shape or another one. */
+export function presetSize(project: Project, preset: ExportPreset, shape: OutputShape = 'project') {
+  const { width, height } = shape === 'project' ? project.settings : ASPECT_PRESETS[shape];
   const short = EXPORT_PRESETS[preset].short;
   const k = short / Math.min(width, height);
   const even = (n: number) => Math.round(n / 2) * 2;
@@ -60,7 +65,7 @@ export interface ExportResult { blob: Blob; videoCodec: string; audioCodec: stri
 
 export function startExport(
   project: Project,
-  opts: { preset: ExportPreset; fps: number; quality: QualityChoice; bitrate?: number; videoCodec?: VideoCodecChoice; audioCodec?: AudioCodecChoice },
+  opts: { preset: ExportPreset; fps: number; quality: QualityChoice; bitrate?: number; videoCodec?: VideoCodecChoice; audioCodec?: AudioCodecChoice; shape?: OutputShape; reframe?: Reframe },
   onProgress: (p: ExportProgress) => void,
 ): { promise: Promise<ExportResult>; cancel: () => void } {
   const worker = new Worker(new URL('../workers/export.worker.ts', import.meta.url), { type: 'module' });
@@ -89,10 +94,10 @@ export function startExport(
         const b = await getMedia(id);
         if (b) media[id] = b;
       }
-      const size = presetSize(project, opts.preset);
+      const size = presetSize(project, opts.preset, opts.shape ?? 'project');
       const req: ExportRequest = {
         type: 'start', project, media, width: size.width, height: size.height, fps: opts.fps, quality: opts.quality,
-        bitrate: opts.bitrate, videoCodec: opts.videoCodec, audioCodec: opts.audioCodec,
+        bitrate: opts.bitrate, videoCodec: opts.videoCodec, audioCodec: opts.audioCodec, reframe: opts.reframe ?? 'fit',
       };
       worker.postMessage(req);
     })().catch((err) => { finish(); reject(err); });

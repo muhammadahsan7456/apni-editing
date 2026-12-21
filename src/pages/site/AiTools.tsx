@@ -2,10 +2,10 @@ import { Captions, Mic, Scissors, Sparkles, ScanFace, Crop, VolumeX, Film, Wand2
 import { PageHeader, Section, StatusPill } from './_shared';
 
 const tools = [
-  [Captions, 'Automatic subtitles', 'Speech-to-text that runs on your device with an open-source Whisper model.', 'soon'],
+  [Captions, 'Automatic subtitles', 'Speech-to-text that runs on your device with the open-source Whisper Base model (one-time ~77 MB download, then offline).', 'available'],
   [Film, 'Podcast to Shorts', 'Find the strongest moments in a long recording and cut them into vertical clips.', 'planned'],
-  [VolumeX, 'Silence removal', 'Detect pauses and remove them in one click.', 'soon'],
-  [Scissors, 'Scene detection', 'Split footage automatically at cuts and scene changes.', 'planned'],
+  [VolumeX, 'Silence removal', 'Detect pauses and remove them in one click (no AI model needed).', 'available'],
+  [Scissors, 'Scene detection', 'Split footage automatically at cuts and scene changes.', 'available'],
   [Lightbulb, 'Highlight detection & clip suggestions', 'Suggest the best parts of your footage.', 'planned'],
   [Wand2, 'Video summarisation', 'Turn a long video into a short recap.', 'planned'],
   [Eraser, 'Background removal', 'Remove or replace the background behind a person.', 'planned'],
@@ -18,11 +18,11 @@ const tools = [
 export default function AiTools() {
   return (
     <>
-      <PageHeader eyebrow="AI Tools" title={<>Smart tools, <span className="brand-text">on your device</span></>} intro="None of these AI tools are live yet. We're building them to run locally in your browser with open-source models, so your videos are never sent to a paid cloud AI." />
+      <PageHeader eyebrow="AI Tools" title={<>Smart tools, <span className="brand-text">on your device</span></>} intro="Smart tools run locally in your browser with open-source models, so your videos are never sent to a cloud AI." />
       <Section>
         <div className="mb-8 flex items-start gap-3 rounded-2xl border border-saffron-400/30 bg-saffron-400/5 p-5 text-sm text-ink-600 dark:text-ink-300">
           <Sparkles className="shrink-0 text-saffron-400" size={18} />
-          Honest status: everything on this page is in development. Nothing here shows demo or fake AI results.
+          Honest status: tools marked “Available now” work in the editor today. Everything else is in development, and nothing here shows demo or fake results.
         </div>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {tools.map(([Icon, t, d, s]) => (

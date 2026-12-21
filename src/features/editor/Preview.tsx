@@ -75,7 +75,7 @@ export function Preview() {
       </div>
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-t border-ink-800/70 px-3 py-1.5">
         <div className="font-mono text-xs tabular-nums">
-          <span className="text-ink-100">{formatTime(time, true, fps)}</span>
+          <span className="text-ink-100" aria-label="Current time">{formatTime(time, true, fps)}</span>
           <span className="text-ink-600"> / </span>
           <span className="text-ink-500">{formatTime(dur, true, fps)}</span>
         </div>

@@ -32,6 +32,8 @@ export interface ExportRequest {
   bitrate?: number;
   videoCodec?: VideoCodecChoice;
   audioCodec?: AudioCodecChoice;
+  /** When the output shape differs from the project: letterbox ('fit') or crop ('fill'). */
+  reframe?: 'fit' | 'fill';
 }
 
 const QUALITY: Record<QualityChoice, Quality> = { low: QUALITY_LOW, medium: QUALITY_MEDIUM, high: QUALITY_HIGH, 'very-high': QUALITY_VERY_HIGH };
@@ -107,7 +109,15 @@ async function runExport(req: ExportRequest) {
   activeOutput = output;
 
   const canvas = new OffscreenCanvas(W, H);
-  const ctx = canvas.getContext('2d', { alpha: false })!;
+  const outCtx = canvas.getContext('2d', { alpha: false })!;
+  // Output shape differs from the project (e.g. 16:9 project exported as 9:16): render the project
+  // frame on its own canvas, then fit (letterbox) or fill (centre crop) it into the output.
+  const pw = project.settings.width, ph = project.settings.height;
+  const sameShape = Math.abs(W / H - pw / ph) < 0.01;
+  const rs = sameShape ? 1 : req.reframe === 'fill' ? Math.max(W / pw, H / ph) : Math.min(W / pw, H / ph);
+  const innerW = sameShape ? W : Math.max(2, Math.round(pw * rs)), innerH = sameShape ? H : Math.max(2, Math.round(ph * rs));
+  const inner = sameShape ? null : new OffscreenCanvas(innerW, innerH);
+  const ctx = inner ? inner.getContext('2d', { alpha: false })! : outCtx;
   const videoSource = new CanvasSource(canvas, {
     codec: videoCodec,
     bitrate: quality,
@@ -234,10 +244,15 @@ async function runExport(req: ExportRequest) {
       const wc = r.done ? null : r.value;
       if (wc) current.set(c.id, { image: wc.canvas, width: wc.canvas.width, height: wc.canvas.height });
     }
-    drawFrame(ctx, W, H, project, t, (c) => {
+    drawFrame(ctx, innerW, innerH, project, t, (c) => {
       if (c.type === 'image') { const b = bitmaps.get(c.assetId); return b ? { image: b, width: b.width, height: b.height } : null; }
       return current.get(c.id) ?? null;
     }, { color: gpu });
+    if (inner) {
+      outCtx.fillStyle = project.settings.background || '#000';
+      outCtx.fillRect(0, 0, W, H);
+      outCtx.drawImage(inner, Math.round((W - innerW) / 2), Math.round((H - innerH) / 2));
+    }
     await videoSource.add(t, frameDur);
     for (const c of videoClips) {
       if (i === Math.ceil(clipEnd(c) * fps - 1e-6) - 1) {

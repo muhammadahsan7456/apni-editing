@@ -61,7 +61,7 @@ export default function Home() {
             ['1', 'Import', 'Drag your videos and music in. Files are checked and stored only in your browser.'],
             ['2', 'Edit', 'Arrange clips on the timeline, add text, adjust color and audio. Undo anything.'],
           ].map(([n, t, d]) => <Step key={n} n={n} t={t} d={d} />)}
-          <div className="md:col-start-2"><Step n="3" t="Export" d="Render an MP4 at 720p or 1080p and download it straight to your device." /></div>
+          <div className="md:col-start-2"><Step n="3" t="Export" d="Render an MP4 (720p to 4K where supported, any frame shape) and download it straight to your device." /></div>
           <div className="flex items-center gap-3 rounded-2xl bg-ink-50 p-4 text-sm text-ink-500 dark:bg-ink-850 dark:text-ink-300"><Cpu size={18} className="shrink-0 text-lagoon-400" /> Uses your computer's hardware video encoder (WebCodecs) for fast exports.</div>
         </div>
       </section>

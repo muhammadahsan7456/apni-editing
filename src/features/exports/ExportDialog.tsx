@@ -4,7 +4,7 @@ import { Dialog } from '../../components/ui/Dialog';
 import { Button } from '../../components/ui/Button';
 import { useProject } from '../../stores/editorStore';
 import { useSettings } from '../../stores/settingsStore';
-import { AUDIO_CODECS, EXPORT_PRESETS, FPS_CHOICES, VIDEO_CODECS, presetSize, probeEncoders, startExport, type AudioCodecChoice, type EncoderSupport, type ExportPreset, type ExportProgress, type QualityChoice, type VideoCodecChoice } from '../../services/exporter';
+import { AUDIO_CODECS, EXPORT_PRESETS, FPS_CHOICES, VIDEO_CODECS, presetSize, probeEncoders, startExport, type OutputShape, type Reframe, type AudioCodecChoice, type EncoderSupport, type ExportPreset, type ExportProgress, type QualityChoice, type VideoCodecChoice } from '../../services/exporter';
 import { checkCompatibility } from '../../services/compat';
 import { projectDuration } from '../../engine/timeline';
 import { formatBytes, formatTime, safeFileName } from '../../utils/format';
@@ -20,6 +20,8 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [mbps, setMbps] = useState<string>('');
   const [vCodec, setVCodec] = useState<VideoCodecChoice>('auto');
   const [aCodec, setACodec] = useState<AudioCodecChoice>('auto');
+  const [outShape, setOutShape] = useState<OutputShape>('project');
+  const [reframe, setReframe] = useState<Reframe>('fit');
   const [support, setSupport] = useState<EncoderSupport | null>(null);
   const [state, setState] = useState<State>({ kind: 'idle' });
   const cancelRef = useRef<(() => void) | null>(null);
@@ -31,20 +33,25 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   useEffect(() => {
     if (!open || !project || !compat.canExport) return;
     let alive = true;
-    probeEncoders(project).then((s) => { if (alive) setSupport(s); }).catch(() => {});
+    probeEncoders(project, outShape).then((s) => { if (alive) setSupport(s); }).catch(() => {});
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, pid, shape]);
+  }, [open, pid, shape, outShape]);
   if (!project) return null;
   const outFps = fps ?? project.settings.fps;
   const bitrate = Number(mbps) > 0 ? Math.min(200, Number(mbps)) * 1e6 : undefined;
   const dur = projectDuration(project);
-  const size = presetSize(project, preset);
+  const size = presetSize(project, preset, outShape);
+  const shapes: { id: OutputShape; label: string; w: number; h: number }[] = [
+    { id: 'project', label: 'Project', w: project.settings.width, h: project.settings.height },
+    ...(['16:9', '9:16', '1:1', '4:5'] as const).map((id) => { const [w, h] = id.split(':').map(Number); return { id, label: id, w, h }; })
+      .filter((s) => Math.abs(s.w / s.h - project.settings.width / project.settings.height) > 0.01),
+  ];
 
   const run = async () => {
     const started = performance.now();
     setState({ kind: 'running', p: { phase: 'preparing', value: 0 }, started });
-    const job = startExport(project, { preset, fps: outFps, quality, bitrate, videoCodec: vCodec, audioCodec: aCodec }, (p) => setState({ kind: 'running', p, started }));
+    const job = startExport(project, { preset, fps: outFps, quality, bitrate, videoCodec: vCodec, audioCodec: aCodec, shape: outShape, reframe }, (p) => setState({ kind: 'running', p, started }));
     cancelRef.current = job.cancel;
     try {
       const r = await job.promise;
@@ -68,10 +75,32 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       ) : state.kind === 'idle' ? (
         <div className="space-y-5">
           <div>
+            <p className="label">Frame</p>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Output frame">
+              {shapes.map((s) => {
+                const r = s.w / s.h;
+                return (
+                  <button key={s.id} onClick={() => setOutShape(s.id)} aria-pressed={outShape === s.id} aria-label={s.id === 'project' ? 'Frame: project' : `Frame ${s.label}`}
+                    className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition-colors ${outShape === s.id ? 'border-ember-500 bg-ember-500/5 text-ink-100' : 'border-ink-700 text-ink-300 hover:border-ink-500'}`}>
+                    <span className="inline-block rounded-[2px] border border-current" style={{ width: r >= 1 ? 16 : 16 * r, height: r >= 1 ? 16 / r : 16 }} />
+                    {s.label}
+                  </button>
+                );
+              })}
+            </div>
+            {outShape !== 'project' && (
+              <div className="mt-2 flex items-center gap-2 text-xs text-ink-400" role="group" aria-label="Reframe">
+                <button onClick={() => setReframe('fit')} aria-pressed={reframe === 'fit'} className={`chip ${reframe === 'fit' ? 'chip-on' : ''}`}>Fit (bars)</button>
+                <button onClick={() => setReframe('fill')} aria-pressed={reframe === 'fill'} className={`chip ${reframe === 'fill' ? 'chip-on' : ''}`}>Fill (crop centre)</button>
+                <span>For a custom framing, create a {outShape} project instead.</span>
+              </div>
+            )}
+          </div>
+          <div>
             <p className="label">Resolution</p>
             <div className="grid grid-cols-2 gap-2">
               {(Object.keys(EXPORT_PRESETS) as ExportPreset[]).map((k) => {
-                const s = presetSize(project, k);
+                const s = presetSize(project, k, outShape);
                 const ok = support ? support.presets[k] : k === '720p' || k === '1080p';
                 return (
                   <button key={k} onClick={() => setPreset(k)} aria-pressed={preset === k} disabled={!ok}

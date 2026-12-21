@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react';
-import { Copy, Pencil, Trash2, Search } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Copy, Pencil, Trash2, Search, Archive, FileUp, Loader2 } from 'lucide-react';
+import { exportBackup, importBackup } from '../../services/backup';
+import { safeFileName } from '../../utils/format';
 import type { Project } from '../../types/project';
 import { deleteProject, getMedia, listProjects, putMedia, saveProject } from '../../services/storage';
 import { uid } from '../../utils/id';
@@ -16,6 +18,26 @@ export default function Projects() {
   const [ren, setRen] = useState<Project | null>(null);
   const [newName, setNewName] = useState('');
   const refresh = () => listProjects().then(setProjects);
+  const backupInput = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const backup = async (p: Project) => {
+    setBusy(p.id);
+    try {
+      const blob = await exportBackup(p);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = safeFileName(p.name, 'apni');
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+      toast.success('Backup file created. Keep it somewhere safe.');
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'Could not create the backup.'); }
+    setBusy(null);
+  };
+  const restore = async (f: File) => {
+    setBusy('import');
+    try { const p = await importBackup(f); toast.success(`Restored "${p.name}"`); refresh(); } catch (e) { toast.error(e instanceof Error ? e.message : 'Could not restore this backup.'); }
+    setBusy(null);
+  };
   useEffect(() => { refresh(); }, []);
 
   const duplicate = async (p: Project) => {
@@ -46,6 +68,8 @@ export default function Projects() {
         <h1 className="font-display text-3xl font-bold tracking-tight">Projects</h1>
         <div className="flex gap-2">
           <div className="relative"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" /><input aria-label="Search projects" className="field pl-9" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+          <Button onClick={() => backupInput.current?.click()} disabled={busy === 'import'}>{busy === 'import' ? <Loader2 size={15} className="animate-spin" /> : <FileUp size={15} />} Import backup</Button>
+          <input ref={backupInput} type="file" hidden accept=".apni" data-testid="backup-input" onChange={(e) => { const f = e.target.files?.[0]; if (f) void restore(f); e.target.value = ''; }} />
           <LinkButton to="/app/new" variant="primary">New</LinkButton>
         </div>
       </div>
@@ -54,7 +78,8 @@ export default function Projects() {
         {list.map((p) => (
           <ProjectCard key={p.id} p={p} actions={<>
             <Button size="sm" variant="ghost" onClick={() => { setRen(p); setNewName(p.name); }}><Pencil size={14} /> Rename</Button>
-            <Button size="sm" variant="ghost" onClick={() => duplicate(p)}><Copy size={14} /> Duplicate</Button>
+            <Button size="sm" variant="ghost" onClick={() => duplicate(p)} aria-label="Duplicate" title="Duplicate"><Copy size={14} /></Button>
+            <Button size="sm" variant="ghost" onClick={() => backup(p)} disabled={busy === p.id} aria-label={`Back up ${p.name}`} title="Download a backup file (.apni) with all media">{busy === p.id ? <Loader2 size={14} className="animate-spin" /> : <Archive size={14} />} Back up</Button>
             <Button size="sm" variant="ghost" className="ml-auto hover:!text-red-400" aria-label="Delete" onClick={() => setDel(p)}><Trash2 size={14} /></Button>
           </>} />
         ))}

@@ -45,7 +45,8 @@ test('large 1080p/60 s file: import, edit responsiveness, playback, export, canc
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await page.waitForTimeout(3000);
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  log.playheadAfter3s = (await page.locator('span.font-mono').first().textContent()) ?? '';
+  log.playheadAfter3s = (await page.getByLabel('Current time').textContent()) ?? '';
+  expect(log.playheadAfter3s).not.toBe('00:00:00');
 
   // cancel an export midway, then a full export
   await page.getByRole('button', { name: 'Export', exact: true }).click();
