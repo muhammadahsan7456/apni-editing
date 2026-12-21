@@ -1,6 +1,6 @@
 /** Editor commands shared by toolbar buttons and keyboard shortcuts. */
 import { useEditor } from '../../stores/editorStore';
-import { clipEnd, deleteClip, duplicateClip, findClip, isClipLocked, reorderClip, splitClip, addTextClip } from '../../engine/timeline';
+import { clipEnd, deleteClip, deleteClips, duplicateClip, findClip, isClipLocked, reorderClip, splitClip, addTextClip } from '../../engine/timeline';
 import type { PreviewEngine } from '../../engine/preview';
 import { toast } from '../../components/ui/toastStore';
 
@@ -24,16 +24,33 @@ export function splitAtPlayhead(engine: PreviewEngine) {
 }
 
 export function deleteSelected(ripple = false) {
-  const { selectedClipId, apply, select, history } = useEditor.getState();
+  const { selectedClipId, selectedIds, apply, select, history } = useEditor.getState();
   if (!selectedClipId) return;
+  if (selectedIds.length > 1) {
+    const p = history?.present;
+    const locked = p ? selectedIds.filter((id) => isClipLocked(p, id)).length : 0;
+    apply((pr) => deleteClips(pr, selectedIds));
+    if (locked) toast.info(`${locked} clip${locked > 1 ? 's are' : ' is'} on a locked track and ${locked > 1 ? 'were' : 'was'} kept.`);
+    select(null);
+    return;
+  }
   if (history && isClipLocked(history.present, selectedClipId)) { toast.info('This clip is on a locked track. Unlock the track to delete it.'); return; }
   apply((p) => deleteClip(p, selectedClipId, ripple));
   select(null);
 }
 
 export function duplicateSelected() {
-  const { selectedClipId, apply, select, history } = useEditor.getState();
+  const { selectedClipId, selectedIds, apply, select, selectMany, history } = useEditor.getState();
   if (!selectedClipId) return;
+  if (selectedIds.length > 1) {
+    const ids: string[] = [];
+    apply((p) => selectedIds.reduce((acc, id) => {
+      if (isClipLocked(acc, id)) return acc;
+      const r = duplicateClip(acc, id); if (r.newClipId) ids.push(r.newClipId); return r.project;
+    }, p));
+    if (ids.length) selectMany(ids);
+    return;
+  }
   if (history && isClipLocked(history.present, selectedClipId)) { toast.info('This clip is on a locked track.'); return; }
   let nid: string | null = null;
   apply((p) => { const r = duplicateClip(p, selectedClipId); nid = r.newClipId; return r.project; });
@@ -55,4 +72,12 @@ export function addText(engine: PreviewEngine, preset: Partial<import('../../typ
     return { ...r.project, tracks: r.project.tracks.map((t) => ({ ...t, clips: t.clips.map((c) => (c.id === r.clipId ? { ...c, ...preset } as typeof c : c)) })) };
   });
   if (id) select(id);
+}
+
+/** Select every clip on unlocked, visible tracks (Ctrl+A). */
+export function selectAll() {
+  const { history, selectMany } = useEditor.getState();
+  const p = history?.present;
+  if (!p) return;
+  selectMany(p.tracks.filter((t) => !t.locked).flatMap((t) => t.clips.map((c) => c.id)));
 }

@@ -14,7 +14,8 @@ import { Inspector } from '../../features/editor/Inspector';
 import { Preview } from '../../features/editor/Preview';
 import { Timeline } from '../../features/timeline/Timeline';
 import { ExportDialog } from '../../features/exports/ExportDialog';
-import { deleteSelected, duplicateSelected, splitAtPlayhead } from '../../features/editor/actions';
+import { deleteSelected, duplicateSelected, selectAll, splitAtPlayhead } from '../../features/editor/actions';
+import { ShortcutsDialog } from '../../features/editor/ShortcutsDialog';
 import { toast } from '../../components/ui/toastStore';
 
 export default function EditorPage() {
@@ -27,6 +28,7 @@ export default function EditorPage() {
   const autosave = useSettings((s) => s.autosave);
   const [error, setError] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [mobilePanel, setMobilePanel] = useState<'tools' | 'props'>('tools');
   const engine = useMemo(() => new PreviewEngine(getMedia), []);
 
@@ -86,7 +88,7 @@ export default function EditorPage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (t.closest('input, textarea, select, [contenteditable="true"]') || exportOpen) return;
+      if (t.closest('input, textarea, select, [contenteditable="true"]') || exportOpen || shortcutsOpen) return;
       const mod = e.ctrlKey || e.metaKey;
       const fps = useEditor.getState().history?.present.settings.fps ?? 30;
       const st = useEditor.getState();
@@ -95,6 +97,8 @@ export default function EditorPage() {
       else if ((mod && e.key.toLowerCase() === 'z' && e.shiftKey) || (mod && e.key.toLowerCase() === 'y')) { e.preventDefault(); st.redo(); }
       else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
       else if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelected(); }
+      else if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAll(); }
+      else if (e.key === '?') { setShortcutsOpen(true); }
       else if (!mod && e.key.toLowerCase() === 's') { splitAtPlayhead(engine); }
       else if (e.key === 'Delete' || e.key === 'Backspace') { deleteSelected(e.shiftKey); }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); engine.seek(engine.currentTime - (e.shiftKey ? 1 : 1 / fps)); }
@@ -106,7 +110,7 @@ export default function EditorPage() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [engine, save, exportOpen]);
+  }, [engine, save, exportOpen, shortcutsOpen]);
 
   if (error) return (
     <div className="flex h-screen flex-col items-center justify-center gap-4 bg-ink-950 text-ink-200">
@@ -118,9 +122,9 @@ export default function EditorPage() {
   return (
     <EngineContext.Provider value={engine}>
       <div className="flex h-[100dvh] flex-col overflow-hidden bg-ink-950 text-ink-100">
-        <TopBar onExport={() => { engine.pause(); setExportOpen(true); }} onSave={save} />
+        <TopBar onExport={() => { engine.pause(); setExportOpen(true); }} onSave={save} onShortcuts={() => setShortcutsOpen(true)} />
         {/* Desktop: 3 columns. Mobile/tablet: preview + switchable panel. */}
-        <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[320px_minmax(0,1fr)_300px] lg:grid-rows-1">
+        <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[340px_minmax(0,1fr)_300px] lg:grid-rows-1">
           <aside className="hidden min-h-0 border-r border-ink-800 bg-ink-900 lg:block"><LeftPanel /></aside>
           <section className="min-h-0 min-w-0"><Preview /></section>
           <aside className="hidden min-h-0 border-l border-ink-800 bg-ink-900 lg:block"><Inspector /></aside>
@@ -134,6 +138,7 @@ export default function EditorPage() {
         </div>
         <div className="h-[34vh] min-h-[190px] shrink-0 border-t border-ink-800"><Timeline /></div>
         <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} />
+        <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       </div>
     </EngineContext.Provider>
   );

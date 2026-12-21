@@ -8,8 +8,8 @@ Latest verified commit: see `git log -1` (updated per milestone below)
 |---|---|---|
 | 0.2.0 creative tools | Completed and tested | unit 37/37, e2e 75/75 |
 | 0.3.0 auto subtitles | Completed and tested (Chromium, Firefox; Linux) | unit 43/43; e2e subtitles 2/2 in each browser; full suite 76 passed + 3 fixed and re-run (8/8) |
-| 0.3.0 UI redesign | In progress | – |
-| 0.4.0 timeline (multi-select, track reorder, snapping polish) | Pending | – |
+| 0.3.0 UI redesign (editor, preview, timeline, media, dashboard) | Completed and tested | e2e full suite 89/89 (Chromium desktop, Pixel 7, Firefox) |
+| 0.4.0 timeline: multi-select, track reorder, snapping toggle, overlap handling | Completed and tested | unit 48/48; v03-editing 5/5 Chromium + Firefox |
 | 0.5.0 effects stack (sharpen, presets), volume automation | Pending | – |
 | 0.6.0 export presets 9:16 / 1:1, AAC, perf | Pending | – |
 | 1.0.0 QA + release | Pending | – |
@@ -25,4 +25,4 @@ Keyframes (x, y, scale, rotation, opacity; linear/ease), transitions (fade, diss
 - Not tested: Windows browsers, Safari, physical phones.
 
 ## Exact next task
-UI redesign of the editor workspace (top bar, transport, timeline header, panels) keeping all aria labels used by tests.
+v0.5: sharpen effect (GPU + CPU), saved looks / copy-paste grade, volume automation (volume keyframes) in preview + export.

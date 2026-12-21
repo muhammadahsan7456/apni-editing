@@ -8,6 +8,21 @@ Added (tested in Chromium + Firefox on Linux)
 - Subtitles panel: pick the clip and language, progress for download / reading audio / recognising, cancel; editable text and start/end times per subtitle; click to jump; delete; sync shift (±0.1 s for all); style presets (Classic, Boxed, Bold yellow, Minimal), font, size, position, outline, colour, box, bold.
 - Subtitles live on a dedicated "Subtitles" text track, so they can be moved, trimmed, split and undone on the timeline, saved with the project and burned into the exported MP4.
 - SRT import (also simple WebVTT) and SRT export.
+Added — editing (tested in Chromium + Firefox)
+- Multi-select: Shift/Ctrl-click to add or remove clips, Ctrl+A selects all clips on unlocked tracks; group move (drag), duplicate (Ctrl+D) and delete, each one undo step; "N selected" badge.
+- Snapping toggle (magnet) with a visible snap guide line; snapping to clip edges, playhead and 0.
+- Overlap handling: dropping a clip so it covers more than half of a neighbour moves it to the nearest free gap; small overlaps (cross dissolves) are kept.
+- Track reordering (move up/down within the same track type), which changes the draw order; saved with the project.
+- Zoom to fit.
+Changed — UI
+- Editor top bar: format chip (resolution · fps), grouped undo/redo, keyboard-shortcuts dialog (button or "?").
+- Preview: frame-accurate transport (go to start/end, ±1 s, ±1 frame), safe-zone guides, empty-project drop area that imports at the playhead.
+- Timeline: wider two-line track headers with type colour, clearer selection rings.
+- Media library: larger thumbnails with duration badge, type/size/resolution line, "Not on the timeline" hint.
+- Dashboard: decorative feature cards removed; project count header.
+Fixed
+- Timecode frames could show one frame less because of floating-point rounding (2/30 s showed frame 01).
+
 Security
 - CSP: `wasm-unsafe-eval` added for WebAssembly; `connect-src` allows huggingface.co / *.hf.co for the user-approved model download only.
 

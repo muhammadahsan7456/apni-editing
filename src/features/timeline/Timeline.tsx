@@ -1,16 +1,20 @@
 import { memo, useEffect, useMemo, useRef, type PointerEvent as RPointerEvent } from 'react';
 import {
-  Scissors, Trash2, Copy, ZoomIn, ZoomOut, Eye, EyeOff, Volume2, VolumeX, Plus, ChevronLeft, ChevronRight, Magnet, Type, Film, Music2, X, Lock, Unlock, Headphones,
+  Scissors, Trash2, Copy, ZoomIn, ZoomOut, Eye, EyeOff, Volume2, VolumeX, Plus, ChevronLeft, ChevronRight, Magnet, Type, Film, Music2, X, Lock, Unlock, Headphones, ChevronUp, ChevronDown, ArrowLeftToLine, Captions, Maximize,
 } from 'lucide-react';
 import type { Clip, MediaAsset, Project, Track } from '../../types/project';
 import { useEditor, useProject } from '../../stores/editorStore';
 import { useSettings } from '../../stores/settingsStore';
-import { clipDuration, clipEnd, moveClip, projectDuration, trimClip, addTrack, removeTrack, updateTrack, closeGaps } from '../../engine/timeline';
+import { create } from 'zustand';
+import { clipDuration, clipEnd, moveClip, moveClips, projectDuration, trimClip, addTrack, removeTrack, updateTrack, closeGaps, moveTrack, resolveOverlap } from '../../engine/timeline';
 import { useEngine, usePlayback } from '../editor/context';
 import { deleteSelected, duplicateSelected, moveSelected, splitAtPlayhead } from '../editor/actions';
 import { formatTime } from '../../utils/format';
 
-const HEADER_W = 156;
+const HEADER_W = 176;
+
+/** Time of the edge a drag is currently snapped to (drawn as a guide line). */
+const useSnapGuide = create<{ t: number | null }>(() => ({ t: null }));
 const ROW_H: Record<Track['type'], number> = { text: 34, video: 58, audio: 46 };
 const SNAP_PX = 8;
 
@@ -20,8 +24,12 @@ export function Timeline() {
   const setZoom = useEditor((s) => s.setZoom);
   const selected = useEditor((s) => s.selectedClipId);
   const mode = useSettings((s) => s.mode);
+  const selectedIds = useEditor((s) => s.selectedIds);
+  const snapping = useEditor((s) => s.snapping);
+  const setSnapping = useEditor((s) => s.setSnapping);
   const engine = useEngine();
   const scroller = useRef<HTMLDivElement>(null);
+  const selectedCount = selectedIds.length;
   if (!project) return null;
   const duration = projectDuration(project);
   const width = Math.max(duration + 10, 30) * pxPerSec;
@@ -39,9 +47,12 @@ export function Timeline() {
         <TB label="Delete (Del)" disabled={!selected} onClick={() => deleteSelected(false)}><Trash2 size={16} /></TB>
         <TB label="Move earlier" disabled={!selected} onClick={() => moveSelected(-1)}><ChevronLeft size={16} /></TB>
         <TB label="Move later" disabled={!selected} onClick={() => moveSelected(1)}><ChevronRight size={16} /></TB>
-        <TB label="Close gaps on all tracks" onClick={() => useEditor.getState().apply((p) => p.tracks.reduce((acc, t) => (t.type === 'text' || t.locked || t.name === 'Overlay' ? acc : closeGaps(acc, t.id)), p))}><Magnet size={16} /></TB>
-        <div className="mx-2 h-5 w-px bg-ink-700" />
+        <TB label="Close gaps on all tracks" onClick={() => useEditor.getState().apply((p) => p.tracks.reduce((acc, t) => (t.type === 'text' || t.locked || t.name === 'Overlay' ? acc : closeGaps(acc, t.id)), p))}><ArrowLeftToLine size={16} /></TB>
+        <div className="mx-1.5 h-5 w-px bg-ink-800" />
+        <TB label="Snapping" pressed={snapping} onClick={() => setSnapping(!snapping)}><Magnet size={16} /></TB>
+        <div className="mx-1.5 h-5 w-px bg-ink-800" />
         <PlayheadTime />
+        {selectedCount > 1 && <span className="ml-2 rounded-full bg-ember-500/15 px-2 py-0.5 text-[11px] font-medium text-ember-300" aria-live="polite">{selectedCount} selected</span>}
         <div className="ml-auto flex items-center gap-1">
           {mode === 'advanced' && (
             <>
@@ -54,6 +65,7 @@ export function Timeline() {
           <TB label="Zoom out (-)" onClick={() => setZoom(pxPerSec / 1.4)}><ZoomOut size={16} /></TB>
           <input aria-label="Timeline zoom" type="range" min={8} max={400} value={pxPerSec} onChange={(e) => setZoom(Number(e.target.value))} className="w-24" />
           <TB label="Zoom in (+)" onClick={() => setZoom(pxPerSec * 1.4)}><ZoomIn size={16} /></TB>
+          <TB label="Zoom to fit" onClick={() => { const w = (scroller.current?.clientWidth ?? 800) - HEADER_W - 40; setZoom(w / Math.max(1, duration)); scroller.current?.scrollTo({ left: 0 }); }}><Maximize size={15} /></TB>
         </div>
       </div>
       <div ref={scroller} className="scrollbar-thin relative min-h-0 flex-1 overflow-auto" onPointerDown={(e) => { if (e.target === e.currentTarget) useEditor.getState().select(null); }}>
@@ -68,11 +80,12 @@ export function Timeline() {
             </div>
           </div>
           {project.tracks.map((t) => (
-            <TrackRow key={t.id} track={t} project={project} pxPerSec={pxPerSec} selected={selected} canRemove={mode === 'advanced' && project.tracks.filter((x) => x.type === t.type).length > 1} />
+            <TrackRow key={t.id} track={t} project={project} pxPerSec={pxPerSec} selectedIds={selectedIds} primary={selected} canRemove={mode === 'advanced' && t.role !== 'subtitles' && project.tracks.filter((x) => x.type === t.type).length > 1} />
           ))}
           {project.tracks.every((t) => !t.clips.length) && (
             <p className="pointer-events-none absolute left-1/2 top-20 -translate-x-1/2 text-sm text-ink-500" style={{ marginLeft: HEADER_W / 2 }}>Import media and it will appear here.</p>
           )}
+          <SnapGuide pxPerSec={pxPerSec} />
           <Playhead pxPerSec={pxPerSec} scroller={scroller} />
         </div>
       </div>
@@ -80,10 +93,10 @@ export function Timeline() {
   );
 }
 
-function TB({ label, children, onClick, disabled }: { label: string; children: React.ReactNode; onClick: () => void; disabled?: boolean }) {
+function TB({ label, children, onClick, disabled, pressed }: { label: string; children: React.ReactNode; onClick: () => void; disabled?: boolean; pressed?: boolean }) {
   return (
-    <button data-tip={label} data-tip-pos="bottom" aria-label={label} disabled={disabled} onClick={onClick}
-      className="inline-flex h-8 min-w-8 items-center justify-center gap-0.5 rounded-md px-1.5 text-ink-300 transition-colors hover:bg-ink-800 hover:text-white disabled:opacity-30">
+    <button data-tip={label} data-tip-pos="bottom" aria-label={label} aria-pressed={pressed} disabled={disabled} onClick={onClick}
+      className={`inline-flex h-8 min-w-8 items-center justify-center gap-0.5 rounded-md px-1.5 transition-colors disabled:opacity-30 ${pressed ? 'bg-ember-500/15 text-ember-300' : 'text-ink-300 hover:bg-ink-800 hover:text-white'}`}>
       {children}
     </button>
   );
@@ -109,6 +122,12 @@ const Ruler = memo(function Ruler({ pxPerSec, width }: { pxPerSec: number; width
   return <>{marks}</>;
 });
 
+function SnapGuide({ pxPerSec }: { pxPerSec: number }) {
+  const t = useSnapGuide((s) => s.t);
+  if (t === null) return null;
+  return <div className="pointer-events-none absolute bottom-0 top-7 z-20 w-px bg-saffron-400/90 shadow-[0_0_6px_rgba(255,181,71,0.8)]" style={{ left: HEADER_W + t * pxPerSec }} aria-hidden />;
+}
+
 function Playhead({ pxPerSec, scroller }: { pxPerSec: number; scroller: React.RefObject<HTMLDivElement | null> }) {
   const { time, playing } = usePlayback();
   const x = HEADER_W + time * pxPerSec;
@@ -125,57 +144,76 @@ function Playhead({ pxPerSec, scroller }: { pxPerSec: number; scroller: React.Re
   );
 }
 
-function TrackRow({ track, project, pxPerSec, selected, canRemove }: { track: Track; project: Project; pxPerSec: number; selected: string | null; canRemove: boolean }) {
+function TrackRow({ track, project, pxPerSec, selectedIds, primary, canRemove }: { track: Track; project: Project; pxPerSec: number; selectedIds: string[]; primary: string | null; canRemove: boolean }) {
   const apply = useEditor((s) => s.apply);
   const h = ROW_H[track.type];
-  const Icon = track.type === 'video' ? Film : track.type === 'audio' ? Music2 : Type;
+  const Icon = track.role === 'subtitles' ? Captions : track.type === 'video' ? Film : track.type === 'audio' ? Music2 : Type;
+  const accent = track.role === 'subtitles' ? 'bg-ember-400' : track.type === 'video' ? (track.name === 'Overlay' ? 'bg-sky-400' : 'bg-violet-clip') : track.type === 'audio' ? 'bg-lagoon-400' : 'bg-saffron-400';
   const assets = useMemo(() => new Map(project.assets.map((a) => [a.id, a])), [project.assets]);
+  const idx = project.tracks.indexOf(track);
+  const canUp = idx > 0 && project.tracks[idx - 1].type === track.type;
+  const canDown = idx < project.tracks.length - 1 && project.tracks[idx + 1].type === track.type;
+  const ib = 'grid h-6 w-6 place-items-center rounded hover:bg-ink-800';
   return (
     <div className="flex border-b border-ink-800/70" style={{ height: h + 8 }}>
-      <div className="sticky left-0 z-10 flex shrink-0 items-center gap-1 border-r border-ink-800 bg-ink-900 px-2 text-xs" style={{ width: HEADER_W }}>
-        <Icon size={13} className="shrink-0 text-ink-400" />
-        <span className="flex-1 truncate text-ink-300">{track.name}</span>
-        <button aria-label={track.locked ? 'Unlock track' : 'Lock track'} aria-pressed={track.locked} title={track.locked ? 'Unlock' : 'Lock'} className="rounded p-1 hover:bg-ink-800" onClick={() => apply((p) => updateTrack(p, track.id, { locked: !track.locked }))}>
+      <div className="group/th sticky left-0 z-10 flex shrink-0 border-r border-ink-800 bg-ink-900 text-xs" style={{ width: HEADER_W }}>
+        <span className={`h-full w-[3px] shrink-0 ${accent} opacity-80`} aria-hidden />
+        <div className={`flex min-w-0 flex-1 ${h >= 46 ? 'flex-col justify-center gap-0.5' : 'items-center'} px-1.5`}>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <Icon size={13} className="shrink-0 text-ink-400" />
+            <span className="min-w-0 flex-1 truncate font-medium text-ink-200" title={track.name}>{track.name}</span>
+            {(canUp || canDown) && (
+              <span className="flex opacity-0 transition group-hover/th:opacity-100 focus-within:opacity-100">
+                <button aria-label="Move track up" title="Move track up (draws on top)" disabled={!canUp} className="grid h-5 w-5 place-items-center rounded text-ink-400 hover:bg-ink-800 hover:text-white disabled:opacity-20" onClick={() => apply((p) => moveTrack(p, track.id, -1))}><ChevronUp size={12} /></button>
+                <button aria-label="Move track down" title="Move track down" disabled={!canDown} className="grid h-5 w-5 place-items-center rounded text-ink-400 hover:bg-ink-800 hover:text-white disabled:opacity-20" onClick={() => apply((p) => moveTrack(p, track.id, 1))}><ChevronDown size={12} /></button>
+              </span>
+            )}
+          </div>
+          <div className={`flex items-center ${h >= 46 ? '-ml-1' : ''}`}>
+        <button aria-label={track.locked ? 'Unlock track' : 'Lock track'} aria-pressed={track.locked} title={track.locked ? 'Unlock' : 'Lock'} className={ib} onClick={() => apply((p) => updateTrack(p, track.id, { locked: !track.locked }))}>
           {track.locked ? <Lock size={12} className="text-saffron-400" /> : <Unlock size={12} className="text-ink-500" />}
         </button>
         {track.type !== 'text' && (
-          <button aria-label={track.solo ? 'Unsolo track' : 'Solo track'} aria-pressed={track.solo} title={track.solo ? 'Unsolo' : 'Solo (hear only this)'} className="rounded p-1 hover:bg-ink-800" onClick={() => apply((p) => updateTrack(p, track.id, { solo: !track.solo }))}>
+          <button aria-label={track.solo ? 'Unsolo track' : 'Solo track'} aria-pressed={track.solo} title={track.solo ? 'Unsolo' : 'Solo (hear only this)'} className={ib} onClick={() => apply((p) => updateTrack(p, track.id, { solo: !track.solo }))}>
             <Headphones size={12} className={track.solo ? 'text-lagoon-400' : 'text-ink-500'} />
           </button>
         )}
         {track.type !== 'text' && (
-          <button aria-label={track.muted ? 'Unmute track' : 'Mute track'} title={track.muted ? 'Unmute' : 'Mute'} className="rounded p-1 hover:bg-ink-800" onClick={() => apply((p) => updateTrack(p, track.id, { muted: !track.muted }))}>
-            {track.muted ? <VolumeX size={13} className="text-red-400" /> : <Volume2 size={13} />}
+          <button aria-label={track.muted ? 'Unmute track' : 'Mute track'} title={track.muted ? 'Unmute' : 'Mute'} className={ib} onClick={() => apply((p) => updateTrack(p, track.id, { muted: !track.muted }))}>
+            {track.muted ? <VolumeX size={13} className="text-red-400" /> : <Volume2 size={13} className="text-ink-400" />}
           </button>
         )}
         {track.type !== 'audio' && (
-          <button aria-label={track.hidden ? 'Show track' : 'Hide track'} title={track.hidden ? 'Show' : 'Hide'} className="rounded p-1 hover:bg-ink-800" onClick={() => apply((p) => updateTrack(p, track.id, { hidden: !track.hidden }))}>
-            {track.hidden ? <EyeOff size={13} className="text-red-400" /> : <Eye size={13} />}
+          <button aria-label={track.hidden ? 'Show track' : 'Hide track'} title={track.hidden ? 'Show' : 'Hide'} className={ib} onClick={() => apply((p) => updateTrack(p, track.id, { hidden: !track.hidden }))}>
+            {track.hidden ? <EyeOff size={13} className="text-red-400" /> : <Eye size={13} className="text-ink-400" />}
           </button>
         )}
-        {canRemove && <button aria-label="Remove track" title="Remove track" className="rounded p-1 hover:bg-ink-800" onClick={() => apply((p) => removeTrack(p, track.id))}><X size={13} /></button>}
+        {canRemove && <button aria-label="Remove track" title="Remove track" className={ib} onClick={() => apply((p) => removeTrack(p, track.id))}><X size={13} /></button>}
+          </div>
+        </div>
       </div>
       <div className={`relative flex-1 ${track.hidden ? 'opacity-40' : ''} ${track.locked ? 'bg-[repeating-linear-gradient(135deg,transparent_0_6px,rgba(255,255,255,0.025)_6px_12px)]' : ''}`} data-track-id={track.id} data-track-type={track.type}>
         {track.clips.map((c) => (
-          <ClipView key={c.id} clip={c} asset={c.type !== 'text' ? assets.get(c.assetId) : undefined} pxPerSec={pxPerSec} height={h} selected={selected === c.id} locked={track.locked} />
+          <ClipView key={c.id} clip={c} asset={c.type !== 'text' ? assets.get(c.assetId) : undefined} pxPerSec={pxPerSec} height={h} selected={selectedIds.includes(c.id)} primary={primary === c.id} locked={track.locked} />
         ))}
       </div>
     </div>
   );
 }
 
-function snapCandidates(p: Project, exclude: string, playhead: number) {
+function snapCandidates(p: Project, exclude: Set<string>, playhead: number) {
   const s = [0, playhead];
-  for (const t of p.tracks) for (const c of t.clips) if (c.id !== exclude) s.push(c.start, clipEnd(c));
+  for (const t of p.tracks) for (const c of t.clips) if (!exclude.has(c.id)) s.push(c.start, clipEnd(c));
   return s;
 }
 function snap(t: number, cands: number[], pxPerSec: number) {
+  if (!useEditor.getState().snapping) return t;
   let best = t, bestD = SNAP_PX / pxPerSec;
   for (const c of cands) { const d = Math.abs(c - t); if (d < bestD) { best = c; bestD = d; } }
   return best;
 }
 
-const ClipView = memo(function ClipView({ clip, asset, pxPerSec, height, selected, locked }: { clip: Clip; asset?: MediaAsset; pxPerSec: number; height: number; selected: boolean; locked: boolean }) {
+const ClipView = memo(function ClipView({ clip, asset, pxPerSec, height, selected, primary, locked }: { clip: Clip; asset?: MediaAsset; pxPerSec: number; height: number; selected: boolean; primary: boolean; locked: boolean }) {
   const engine = useEngine();
   const left = clip.start * pxPerSec;
   const w = Math.max(4, clipDuration(clip) * pxPerSec);
@@ -184,13 +222,16 @@ const ClipView = memo(function ClipView({ clip, asset, pxPerSec, height, selecte
     e.stopPropagation();
     if (e.button !== 0) return;
     const st = useEditor.getState();
-    st.select(clip.id);
+    if (kind === 'move' && (e.shiftKey || e.ctrlKey || e.metaKey)) { st.toggleSelect(clip.id); return; }
+    const group = kind === 'move' && st.selectedIds.length > 1 && st.selectedIds.includes(clip.id) ? st.selectedIds : null;
+    if (group) useEditor.setState({ selectedClipId: clip.id }); else st.select(clip.id);
     if (locked) return; // locked tracks: select only
     const before = st.history!.present;
     const x0 = e.clientX;
-    const cands = snapCandidates(before, clip.id, engine.currentTime);
+    const cands = snapCandidates(before, new Set(group ?? [clip.id]), engine.currentTime);
     const dur = clipDuration(clip);
     let moved = false;
+    const guide = (a: number, b: number) => useSnapGuide.setState({ t: Math.abs(a - b) > 1e-9 ? a : null });
     const onMove = (ev: PointerEvent) => {
       const dx = (ev.clientX - x0) / pxPerSec;
       if (!moved && Math.abs(ev.clientX - x0) < 3) return;
@@ -199,7 +240,8 @@ const ClipView = memo(function ClipView({ clip, asset, pxPerSec, height, selecte
         let ns = Math.max(0, clip.start + dx);
         const sStart = snap(ns, cands, pxPerSec);
         const sEnd = snap(ns + dur, cands, pxPerSec) - dur;
-        ns = sStart !== ns ? sStart : sEnd !== ns ? sEnd : ns;
+        if (sStart !== ns) { guide(sStart, ns); ns = sStart; } else if (sEnd !== ns) { guide(sEnd + dur, ns + dur); ns = sEnd; } else useSnapGuide.setState({ t: null });
+        if (group) { useEditor.getState().apply(() => moveClips(before, group, ns - clip.start), false); return; }
         const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-track-id]');
         const wantType = clip.type === 'image' ? 'video' : clip.type;
         const lockedTarget = under ? before.tracks.find((t) => t.id === under.dataset.trackId)?.locked : false;
@@ -207,13 +249,19 @@ const ClipView = memo(function ClipView({ clip, asset, pxPerSec, height, selecte
         useEditor.getState().apply(() => moveClip(before, clip.id, ns, toTrack), false);
       } else {
         const edgeT = (kind === 'start' ? clip.start : clipEnd(clip)) + dx;
-        useEditor.getState().apply(() => trimClip(before, clip.id, kind, snap(edgeT, cands, pxPerSec), asset?.duration), false);
+        const sn = snap(edgeT, cands, pxPerSec);
+        guide(sn, edgeT);
+        useEditor.getState().apply(() => trimClip(before, clip.id, kind, sn, asset?.duration), false);
       }
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      if (moved) useEditor.getState().commitFrom(before);
+      useSnapGuide.setState({ t: null });
+      if (moved) {
+        if (kind === 'move' && !group) useEditor.getState().apply((p) => resolveOverlap(p, clip.id), false);
+        useEditor.getState().commitFrom(before);
+      }
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -232,7 +280,7 @@ const ClipView = memo(function ClipView({ clip, asset, pxPerSec, height, selecte
       role="button" tabIndex={0} aria-label={`${clip.type} clip ${label}`} aria-pressed={selected}
       onPointerDown={(e) => startDrag(e, 'move')}
       onKeyDown={(e) => { if (e.key === 'Enter') useEditor.getState().select(clip.id); }}
-      className={`group absolute top-1 overflow-hidden rounded-md border text-[11px] text-white shadow-sm ${color} ${selected ? 'ring-2 ring-white' : ''} cursor-grab touch-none active:cursor-grabbing`}
+      className={`group absolute top-1 overflow-hidden rounded-md border text-[11px] text-white shadow-sm ${color} ${primary ? 'ring-2 ring-white' : selected ? 'ring-2 ring-white/60 ring-offset-1 ring-offset-ink-900' : ''} cursor-grab touch-none active:cursor-grabbing`}
       style={{ left, width: w, height }}
     >
       {(clip.type === 'video' || clip.type === 'image') && asset?.thumbnail && (

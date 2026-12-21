@@ -1,10 +1,13 @@
 export function formatTime(sec: number, withFrames = false, fps = 30): string {
   if (!Number.isFinite(sec) || sec < 0) sec = 0;
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
+  // work in whole frames so 2/30 s shows frame 02 (not 01 from float error)
+  const frames = Math.floor(sec * fps + 1e-6);
+  const whole = withFrames ? Math.floor(frames / fps) : Math.floor(sec + 1e-9);
+  const m = Math.floor(whole / 60);
+  const s = whole % 60;
   const base = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   if (!withFrames) return base;
-  const f = Math.floor((sec % 1) * fps);
+  const f = frames - Math.floor(frames / fps) * fps;
   return `${base}:${String(f).padStart(2, '0')}`;
 }
 

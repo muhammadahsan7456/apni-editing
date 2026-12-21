@@ -458,3 +458,62 @@ export function placeAsset(p: Project, a: MediaAsset, at = 0): Project {
   const o = overlayTrack(p);
   return addAssetClip(o.project, a, { trackId: o.trackId, start: at }).project;
 }
+
+/** Move several clips by the same time offset (each stays on its own track). Locked clips are skipped. */
+export function moveClips(p: Project, ids: string[], delta: number): Project {
+  const set = new Set(ids.filter((id) => !isClipLocked(p, id)));
+  if (!set.size || delta === 0) return p;
+  let minStart = Infinity;
+  for (const t of p.tracks) for (const c of t.clips) if (set.has(c.id)) minStart = Math.min(minStart, c.start);
+  const d = Math.max(delta, -minStart);
+  if (Math.abs(d) < 1e-9) return p;
+  return touch({ ...p, tracks: p.tracks.map((t) => (t.clips.some((c) => set.has(c.id)) ? sortClips({ ...t, clips: t.clips.map((c) => (set.has(c.id) ? { ...c, start: c.start + d } : c)) }) : t)) });
+}
+
+/** Delete several clips (locked ones are kept). */
+export function deleteClips(p: Project, ids: string[]): Project {
+  const set = new Set(ids.filter((id) => !isClipLocked(p, id)));
+  if (!set.size) return p;
+  return touch({ ...p, tracks: p.tracks.map((t) => ({ ...t, clips: t.clips.filter((c) => !set.has(c.id)) })) });
+}
+
+/**
+ * Overlap management after a move: when the clip covers more than half of a neighbour on its
+ * track (or a neighbour covers more than half of it), it is moved to the nearest free gap that fits.
+ * Small overlaps are kept on purpose (cross dissolves overlap clips).
+ */
+export function resolveOverlap(p: Project, clipId: string): Project {
+  const f = findClip(p, clipId);
+  if (!f) return p;
+  const c = f.clip, d = clipDuration(c);
+  const others = f.track.clips.filter((x) => x.id !== clipId).sort((a, b) => a.start - b.start);
+  const heavy = others.some((o) => {
+    const ov = Math.min(clipEnd(o), c.start + d) - Math.max(o.start, c.start);
+    return ov > 0 && ov > 0.5 * Math.min(d, clipDuration(o));
+  });
+  if (!heavy) return p;
+  // free gaps on the track
+  const gaps: [number, number][] = [];
+  let cursor = 0;
+  for (const o of others) { if (o.start > cursor) gaps.push([cursor, o.start]); cursor = Math.max(cursor, clipEnd(o)); }
+  gaps.push([cursor, Infinity]);
+  let best = cursor, bestD = Infinity;
+  for (const [a, b] of gaps) {
+    if (b - a < d - 1e-6) continue;
+    const s = Math.min(Math.max(c.start, a), b - d);
+    const dist = Math.abs(s - c.start);
+    if (dist < bestD) { bestD = dist; best = s; }
+  }
+  return moveClip(p, clipId, best);
+}
+
+/** Move a track up or down among tracks of the same type (types stay grouped: text, video, audio). */
+export function moveTrack(p: Project, trackId: string, dir: -1 | 1): Project {
+  const i = p.tracks.findIndex((t) => t.id === trackId);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= p.tracks.length || p.tracks[j].type !== p.tracks[i].type) return p;
+  const tracks = [...p.tracks];
+  [tracks[i], tracks[j]] = [tracks[j], tracks[i]];
+  return touch({ ...p, tracks });
+}
+

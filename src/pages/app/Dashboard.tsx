@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Film, HardDrive, Clock, Upload, Loader2, Layers, Sparkles, Palette, Wand2 } from 'lucide-react';
+import { Plus, Film, HardDrive, Clock, Upload, Loader2, } from 'lucide-react';
 import { toast } from '../../components/ui/toastStore';
 import { importIntoProject } from '../../features/media/importMedia';
 import { ACCEPT } from '../../services/media';
@@ -54,8 +54,8 @@ export default function Dashboard() {
     <div className="mx-auto max-w-6xl">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-3xl font-bold tracking-tight">Welcome back</h1>
-          <p className="mt-1 text-ink-500 dark:text-ink-400">Start something new or pick up where you left off.</p>
+          <h1 className="font-display text-[28px] font-semibold tracking-tight">Your projects</h1>
+          <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">{projects === null ? 'Loading…' : projects.length ? `${projects.length} project${projects.length > 1 ? 's' : ''} on this device` : 'Start your first edit below.'}</p>
         </div>
         <LinkButton to="/app/new" variant="primary"><Plus size={18} /> New project</LinkButton>
       </div>
@@ -67,26 +67,12 @@ export default function Dashboard() {
         onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
         onDragLeave={() => setDrag(false)}
         onDrop={(e) => { e.preventDefault(); setDrag(false); void startWith(Array.from(e.dataTransfer.files)); }}
-        className={`relative mt-8 flex cursor-pointer flex-col items-center justify-center overflow-hidden rounded-3xl border-2 border-dashed px-6 py-10 text-center transition ${drag ? 'border-ember-500 bg-ember-500/5' : 'border-ink-200 bg-white hover:border-ember-500/60 dark:border-ink-800 dark:bg-ink-900'}`}
+        className={`relative mt-8 flex cursor-pointer flex-col items-center justify-center overflow-hidden rounded-2xl border border-dashed px-6 py-9 text-center transition ${drag ? 'border-ember-500 bg-ember-500/5' : 'border-ink-200 bg-white hover:border-ember-500/60 dark:border-ink-800 dark:bg-ink-900'}`}
       >
         <input ref={fileRef} type="file" multiple accept={ACCEPT} className="hidden" data-testid="start-files" onChange={(e) => { void startWith(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
         <span className="brand-gradient mb-4 flex h-12 w-12 items-center justify-center rounded-2xl text-white">{busy ? <Loader2 className="animate-spin" /> : <Upload />}</span>
         <p className="font-display text-lg font-semibold">{busy ?? 'Drop videos, audio or images to start editing'}</p>
         <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">Or click to choose files. Everything stays on this device — nothing is uploaded.</p>
-      </div>
-
-      <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {[
-          { icon: Layers, t: 'Layers & stickers', d: 'Images, stickers and text on top of video' },
-          { icon: Wand2, t: 'Keyframes & transitions', d: 'Animate position, scale, rotation, opacity' },
-          { icon: Palette, t: 'Colour & LUTs', d: 'Curves, temperature, .cube LUTs' },
-          { icon: Sparkles, t: 'Smart tools', d: 'Remove silences, split at scene cuts' },
-        ].map(({ icon: Icon, t, d }) => (
-          <div key={t} className="flex items-start gap-3 rounded-2xl border border-ink-200 p-4 dark:border-ink-800">
-            <Icon size={18} className="mt-0.5 shrink-0 text-ember-500" />
-            <div><p className="text-sm font-semibold">{t}</p><p className="text-xs text-ink-500 dark:text-ink-400">{d}</p></div>
-          </div>
-        ))}
       </div>
 
       <h2 className="mb-3 mt-10 text-sm font-semibold uppercase tracking-wider text-ink-400">Quick start</h2>

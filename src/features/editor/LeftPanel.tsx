@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Film, Music2, Type, Palette, Wand2, Upload, Plus, Trash2, Loader2, Sparkles, Sticker as StickerIcon, Image as ImageIcon, AudioWaveform, ScanLine, Captions } from 'lucide-react';
-import type { MediaAsset, Project, VideoClip, FilterPreset, TextClip, VisualClip, AudioClip } from '../../types/project';
+import type { MediaAsset, VideoClip, FilterPreset, TextClip, VisualClip, AudioClip } from '../../types/project';
 import { useEditor, useProject } from '../../stores/editorStore';
 import { findClip, placeAsset, removeAsset, removeSourceRanges, setSpeed, splitAtTimes, updateClip } from '../../engine/timeline';
 import { analyse } from '../../services/analysis';
@@ -16,6 +16,7 @@ import { ConfirmDialog } from '../../components/ui/Dialog';
 import { ComingSoonBadge } from '../../components/ui/ComingSoon';
 import { useEngine } from './context';
 import { addText } from './actions';
+import { useImport } from '../media/useImport';
 import { SubtitlesPanel } from '../subtitles/SubtitlesPanel';
 
 type Tab = 'media' | 'audio' | 'text' | 'captions' | 'stickers' | 'filters' | 'effects' | 'smart';
@@ -63,61 +64,62 @@ function MediaTab({ kind }: { kind: 'video' | 'audio' }) {
   const project = useProject();
   const apply = useEditor((s) => s.apply);
   const input = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const { busy, run: doImport } = useImport(() => engine.currentTime);
   const [toDelete, setToDelete] = useState<MediaAsset | null>(null);
   const [drag, setDrag] = useState(false);
   if (!project) return null;
   const assets = project.assets.filter((a) => (kind === 'video' ? a.kind === 'video' || a.kind === 'image' : a.kind === 'audio'));
-
-  const doImport = async (files: File[]) => {
-    if (!files.length) return;
-    const cur = useEditor.getState().history!.present;
-    const r = await importIntoProject(cur, files, { addToTimeline: true, onStep: (n, i, t) => setBusy(`Importing ${i + 1}/${t}: ${n}`) });
-    setBusy(null);
-    if (r.added.length) {
-      // merge only the new assets + clips into the latest state (user may have edited meanwhile)
-      const at = engine.currentTime;
-      apply((p) => {
-        let np: Project = { ...p, assets: [...p.assets, ...r.added], thumbnail: p.thumbnail ?? r.project.thumbnail };
-        for (const a of r.added) np = placeAsset(np, a, at);
-        return np;
-      });
-      toast.success(`Imported ${r.added.length} file${r.added.length > 1 ? 's' : ''}`);
-    }
-    r.errors.forEach((e) => toast.error(e));
-  };
+  const used = new Set(project.tracks.flatMap((t) => t.clips.map((c) => (c.type === 'text' ? '' : c.assetId))));
 
   return (
     <div
       onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
-      onDrop={(e) => { e.preventDefault(); setDrag(false); doImport(Array.from(e.dataTransfer.files)); }}
+      onDrop={(e) => { e.preventDefault(); setDrag(false); void doImport(Array.from(e.dataTransfer.files)); }}
       className={`min-h-full rounded-lg ${drag ? 'outline-2 outline-dashed outline-ember-500' : ''}`}
     >
-      <h2 className="mb-3 text-sm font-semibold text-ink-100">{kind === 'video' ? 'Media' : 'Audio & music'}</h2>
+      <div className="mb-3 flex items-baseline justify-between">
+        <h2 className="text-sm font-semibold text-ink-100">{kind === 'video' ? 'Media' : 'Audio & music'}</h2>
+        {!!assets.length && <span className="text-[11px] tabular-nums text-ink-500">{assets.length} item{assets.length > 1 ? 's' : ''}</span>}
+      </div>
       <button disabled={!!busy} onClick={() => input.current?.click()}
-        className="flex w-full flex-col items-center gap-1 rounded-xl border border-dashed border-ink-600 p-4 text-sm text-ink-300 hover:border-ember-500 hover:text-white disabled:opacity-60">
-        {busy ? <Loader2 className="animate-spin" size={20} /> : <Upload size={20} />}
-        <span className="text-center">{busy ?? (kind === 'video' ? 'Import video or images' : 'Import audio')}</span>
-        {!busy && <span className="text-[11px] text-ink-500">or drop files here</span>}
+        className="group flex w-full items-center gap-3 rounded-xl border border-dashed border-ink-700 bg-ink-950/40 p-3 text-left text-sm text-ink-300 transition hover:border-ember-500/70 hover:text-white disabled:opacity-60">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-ink-800 text-ink-200 transition group-hover:bg-ember-500/15 group-hover:text-ember-300">{busy ? <Loader2 className="animate-spin" size={17} /> : <Upload size={17} />}</span>
+        <span className="min-w-0">
+          <span className="block truncate font-medium">{busy ?? (kind === 'video' ? 'Import video or images' : 'Import audio')}</span>
+          {!busy && <span className="block text-[11px] text-ink-500">{kind === 'video' ? 'MP4 · MOV · WebM · PNG · JPG · WebP' : 'MP3 · WAV · M4A · OGG · FLAC'} — or drop here</span>}
+        </span>
       </button>
       <input ref={input} type="file" multiple hidden accept={kind === 'video' ? `${ACCEPT_VIDEO},${ACCEPT_IMAGE}` : ACCEPT_AUDIO}
-        onChange={(e) => { doImport(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
-      <ul className="mt-3 space-y-2">
+        onChange={(e) => { void doImport(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
+      <ul className="mt-3 space-y-1.5">
         {assets.map((a) => (
-          <li key={a.id} className="group flex items-center gap-2 rounded-lg bg-ink-850 p-2">
-            <div className="flex h-10 w-16 shrink-0 items-center justify-center overflow-hidden rounded bg-ink-950">
-              {a.thumbnail ? <img src={a.thumbnail} alt="" className={`h-full w-full ${a.kind === 'image' ? 'object-contain' : 'object-cover'}`} /> : <Music2 size={16} className="text-lagoon-400" />}
+          <li key={a.id} className="group flex items-center gap-2 rounded-lg border border-transparent p-1.5 transition hover:border-ink-800 hover:bg-ink-850">
+            <div className="relative flex h-11 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md bg-ink-950 ring-1 ring-ink-800">
+              {a.thumbnail ? <img src={a.thumbnail} alt="" className={`h-full w-full ${a.kind === 'image' ? 'object-contain' : 'object-cover'}`} /> : <AudioWaveform size={18} className="text-lagoon-400" />}
+              {a.kind !== 'image' && <span className="absolute bottom-0.5 right-0.5 rounded bg-black/70 px-1 font-mono text-[9px] tabular-nums text-white">{formatTime(a.duration)}</span>}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-xs text-ink-100" title={a.name}>{a.name}</p>
-              <p className="flex items-center gap-1 text-[10px] text-ink-500">{a.kind === 'image' ? <><ImageIcon size={10} /> Image</> : formatTime(a.duration)} · {formatBytes(a.size)}{a.width ? ` · ${a.width}×${a.height}` : ''}</p>
+              <p className="truncate text-xs font-medium text-ink-100" title={a.name}>{a.name}</p>
+              <p className="mt-0.5 flex items-center gap-1 truncate text-[10px] text-ink-500">
+                {a.kind === 'image' ? <><ImageIcon size={10} /> Image</> : a.kind === 'video' ? <><Film size={10} /> Video</> : <><Music2 size={10} /> Audio</>}
+                <span>· {formatBytes(a.size)}</span>{a.width ? <span>· {a.width}×{a.height}</span> : null}
+              </p>
+              {!used.has(a.id) && <p className="text-[10px] text-saffron-400">Not on the timeline</p>}
             </div>
-            <button title="Add to timeline" aria-label={`Add ${a.name} to timeline`} className="rounded p-1 text-ink-400 hover:bg-ink-700 hover:text-white" onClick={() => apply((p) => placeAsset(p, a, engine.currentTime))}><Plus size={16} /></button>
-            <button title="Remove from project" aria-label={`Remove ${a.name}`} className="rounded p-1 text-ink-500 hover:bg-ink-700 hover:text-red-400" onClick={() => setToDelete(a)}><Trash2 size={14} /></button>
+            <div className="flex flex-col">
+              <button title="Add at playhead" aria-label={`Add ${a.name} to timeline`} className="grid h-6 w-6 place-items-center rounded-md text-ink-400 hover:bg-ink-700 hover:text-white" onClick={() => apply((p) => placeAsset(p, a, engine.currentTime))}><Plus size={14} /></button>
+              <button title="Remove from project" aria-label={`Remove ${a.name}`} className="grid h-6 w-6 place-items-center rounded-md text-ink-500 hover:bg-ink-700 hover:text-red-400" onClick={() => setToDelete(a)}><Trash2 size={12} /></button>
+            </div>
           </li>
         ))}
       </ul>
-      {!assets.length && !busy && <p className="mt-4 text-center text-xs text-ink-500">{kind === 'video' ? 'No media yet. MP4, MOV, WebM, PNG, JPG and WebP are supported.' : 'Add background music or a voice-over.'}</p>}
+      {!assets.length && !busy && (
+        <div className="mt-6 flex flex-col items-center gap-2 px-4 text-center">
+          {kind === 'video' ? <Film size={22} className="text-ink-600" /> : <Music2 size={22} className="text-ink-600" />}
+          <p className="text-xs text-ink-400">{kind === 'video' ? 'No media yet' : 'No audio yet'}</p>
+          <p className="text-[11px] text-ink-500">{kind === 'video' ? 'Imported files stay on this device.' : 'Add background music or a voice-over.'}</p>
+        </div>
+      )}
       <ConfirmDialog open={!!toDelete} onClose={() => setToDelete(null)} title="Remove media?" confirmLabel="Remove"
         message={`"${toDelete?.name}" and every clip that uses it will be removed from this project (you can undo). Your original file is not affected.`}
         onConfirm={() => { if (toDelete) apply((p) => removeAsset(p, toDelete.id)); }} />
