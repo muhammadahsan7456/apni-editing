@@ -180,7 +180,9 @@ function ColorProps({ clip, project }: { clip: VisualClip; project: Project }) {
         <Slider label="Contrast" value={a.contrast} min={-100} max={100} onChange={(v) => adj({ contrast: v })} onCommit={commit} />
         <Slider label="Saturation" value={a.saturation} min={-100} max={100} onChange={(v) => adj({ saturation: v })} onCommit={commit} />
         {mode === 'advanced' && <Slider label="Blur" value={a.blur} min={0} max={20} step={0.5} unit="px" onChange={(v) => adj({ blur: v })} onCommit={commit} />}
+        {gpu && <Slider label="Sharpen" value={a.sharpen ?? 0} min={0} max={100} onChange={(v) => adj({ sharpen: v })} onCommit={commit} />}
       </Section>
+      <LooksSection clip={clip} />
       {!gpu ? (
         <Section title="Grading"><p className="text-xs text-ink-500">Temperature, curves and LUTs need WebGL2, which this browser does not provide.</p></Section>
       ) : (
@@ -215,6 +217,42 @@ function ColorProps({ clip, project }: { clip: VisualClip; project: Project }) {
         </>
       )}
     </>
+  );
+}
+
+/* ---------------------------------------------------------------- looks */
+
+let gradeClipboard: Omit<VideoClip['adjustments'], 'lutAssetId'> & { lutAssetId?: string | null } | null = null;
+
+function LooksSection({ clip }: { clip: VisualClip }) {
+  const apply = useEditor((s) => s.apply);
+  const { looks, addLook, removeLook } = useSettings();
+  const [name, setName] = useState('');
+  const [, force] = useState(0);
+  const strip = (a: VideoClip['adjustments']) => { const { lutAssetId: _omit, ...rest } = a; void _omit; return structuredClone(rest); };
+  const applyAdj = (a: Omit<VideoClip['adjustments'], 'lutAssetId'>) => apply((p) => updateClip<VisualClip>(p, clip.id, { adjustments: { ...defaultAdjustments(), ...structuredClone(a), lutAssetId: clip.adjustments.lutAssetId } }));
+  return (
+    <Section title="Looks">
+      <div className="grid grid-cols-2 gap-2">
+        <button className="btn-secondary" onClick={() => { gradeClipboard = { ...strip(clip.adjustments), lutAssetId: clip.adjustments.lutAssetId }; force((n) => n + 1); toast.success('Grade copied'); }}>Copy grade</button>
+        <button className="btn-secondary" disabled={!gradeClipboard} onClick={() => { const g = gradeClipboard!; apply((p) => updateClip<VisualClip>(p, clip.id, { adjustments: { ...defaultAdjustments(), ...structuredClone(g), lutAssetId: p.assets.some((x) => x.id === g.lutAssetId) ? g.lutAssetId ?? null : null } })); }}>Paste grade</button>
+      </div>
+      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); const n = name.trim().slice(0, 30); if (!n) return; addLook({ id: `look_${Date.now().toString(36)}`, name: n, adjustments: strip(clip.adjustments) }); setName(''); toast.success(`Look "${n}" saved`); }}>
+        <input aria-label="Look name" className="field h-9 min-w-0 flex-1 py-1 text-xs" placeholder="Name this look" value={name} onChange={(e) => setName(e.target.value)} maxLength={30} />
+        <button type="submit" className="btn-secondary" disabled={!name.trim()}>Save look</button>
+      </form>
+      {looks.length > 0 && (
+        <ul className="space-y-1">
+          {looks.map((l) => (
+            <li key={l.id} className="flex items-center gap-1">
+              <button className="chip flex-1 justify-start truncate" aria-label={`Apply look ${l.name}`} onClick={() => applyAdj(l.adjustments)}>{l.name}</button>
+              <button className="btn-icon h-8 w-8" aria-label={`Delete look ${l.name}`} onClick={() => removeLook(l.id)}><X size={13} /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-[10px] text-ink-500">Looks are saved in this browser and can be used in every project (LUTs stay per project).</p>
+    </Section>
   );
 }
 
@@ -375,7 +413,43 @@ function AudioProps({ clip, hasAudio }: { clip: VideoClip | AudioClip; hasAudio:
       </div>
       <Slider label="Fade in" value={Math.min(clip.fadeIn, max)} min={0} max={Math.max(0.1, Math.min(5, max))} step={0.1} unit="s" onChange={(v) => live((p) => updateClip(p, clip.id, { fadeIn: v }))} onCommit={commit} />
       <Slider label="Fade out" value={Math.min(clip.fadeOut, max)} min={0} max={Math.max(0.1, Math.min(5, max))} step={0.1} unit="s" onChange={(v) => live((p) => updateClip(p, clip.id, { fadeOut: v }))} onCommit={commit} />
+      <VolumeAutomation clip={clip} />
     </Section>
+  );
+}
+
+function VolumeAutomation({ clip }: { clip: VideoClip | AudioClip }) {
+  const { time } = usePlayback();
+  const engine = useEngine();
+  const { live, commit } = useLive();
+  const apply = useEditor((s) => s.apply);
+  const dur = clipDuration(clip);
+  const local = Math.max(0, Math.min(dur, time - clip.start));
+  const inside = time >= clip.start && time <= clip.start + dur;
+  const list = clip.volumeKeys ?? [];
+  const kf = keyframeAt(list, local);
+  const value = valueAt(list, local, clip.volume);
+  const set = (l: Keyframe[]) => ({ volumeKeys: l.length ? l : undefined } as Partial<Clip>);
+  return (
+    <div className="space-y-2 rounded-lg border border-ink-800 p-2">
+      <div className="flex items-center justify-between text-xs text-ink-300">
+        <span>Volume automation</span>
+        <span className="flex items-center gap-1">
+          <button className="btn-icon h-7 w-7" aria-label="Previous volume keyframe" disabled={!list.some((k) => k.t < local - 0.01)} onClick={() => { const k = [...list].reverse().find((x) => x.t < local - 0.01); if (k) engine.seek(clip.start + k.t); }}><ChevronLeft size={13} /></button>
+          <button className="btn-icon h-7 w-7" aria-label="Next volume keyframe" disabled={!list.some((k) => k.t > local + 0.01)} onClick={() => { const k = list.find((x) => x.t > local + 0.01); if (k) engine.seek(clip.start + k.t); }}><ChevronRight size={13} /></button>
+        </span>
+      </div>
+      {!inside ? <p className="text-[11px] text-ink-500">Move the playhead over this clip to add volume keyframes.</p> : (
+        <div className="flex items-end gap-2">
+          <div className="min-w-0 flex-1"><Slider label="Volume here" value={value} min={0} max={2} step={0.01} format={(v) => `${Math.round(v * 100)}%`}
+            onChange={(v) => live((p) => updateClip<Clip>(p, clip.id, list.length ? set(setKeyframe(list, local, v, 'linear')) : { volume: v } as Partial<Clip>))} onCommit={commit} /></div>
+          <button aria-label={kf ? 'Remove volume keyframe' : 'Add volume keyframe'} aria-pressed={!!kf} title={kf ? 'Remove keyframe at playhead' : 'Add keyframe at playhead'}
+            onClick={() => apply((p) => updateClip<Clip>(p, clip.id, set(kf ? removeKeyframe(list, local) : setKeyframe(list, local, value, 'linear'))))}
+            className={`grid h-7 w-7 place-items-center rounded-md ${kf ? 'text-ember-400' : list.length ? 'text-ember-400/60' : 'text-ink-500 hover:text-ink-200'}`}><Diamond size={14} fill={kf ? 'currentColor' : 'none'} /></button>
+        </div>
+      )}
+      {list.length > 0 && <div className="flex items-center justify-between text-[10px] text-ink-500"><span>{list.length} keyframe{list.length > 1 ? 's' : ''} (linear)</span><button className="hover:text-red-300" onClick={() => apply((p) => updateClip<Clip>(p, clip.id, set([])))}>Clear</button></div>}
+    </div>
   );
 }
 

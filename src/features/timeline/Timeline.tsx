@@ -271,7 +271,7 @@ const ClipView = memo(function ClipView({ clip, asset, pxPerSec, height, selecte
   const label = clip.type === 'text' ? clip.text || 'Text' : asset?.name ?? 'Missing media';
   const speed = (clip.type === 'video' || clip.type === 'audio') && clip.speed !== 1 ? ` · ${clip.speed}x` : '';
   const dur = clipDuration(clip);
-  const kfTimes = clip.type === 'audio' ? [] : [...new Set(Object.values(clip.keyframes ?? {}).flatMap((l) => (l ?? []).map((k) => k.t)))];
+  const kfTimes = [...new Set([...(clip.type === 'audio' ? [] : Object.values(clip.keyframes ?? {}).flatMap((l) => (l ?? []).map((k) => k.t))), ...((clip.type === 'audio' || clip.type === 'video') ? (clip.volumeKeys ?? []).map((k) => k.t) : [])])];
   const tIn = clip.type !== 'audio' ? clip.transitionIn : null;
   const tOut = clip.type !== 'audio' ? clip.transitionOut : null;
 

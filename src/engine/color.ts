@@ -16,10 +16,16 @@ const FS = `#version 300 es
 precision highp float; precision highp sampler3D;
 in vec2 v_uv; out vec4 o;
 uniform sampler2D u_src; uniform sampler2D u_curves; uniform sampler3D u_lut;
-uniform vec4 u_crop; uniform float u_temp, u_tint, u_hi, u_sh, u_lutAmt, u_lutSize, u_vig; uniform vec3 u_gain;
+uniform vec4 u_crop; uniform float u_temp, u_tint, u_hi, u_sh, u_lutAmt, u_lutSize, u_vig, u_sharp; uniform vec3 u_gain; uniform vec2 u_texel;
 void main() {
-  vec4 s = texture(u_src, u_crop.xy + v_uv * u_crop.zw);
+  vec2 uv = u_crop.xy + v_uv * u_crop.zw;
+  vec4 s = texture(u_src, uv);
   vec3 c = s.rgb;
+  if (u_sharp > 0.0) {
+    vec3 nb = texture(u_src, uv + vec2(u_texel.x, 0.0)).rgb + texture(u_src, uv - vec2(u_texel.x, 0.0)).rgb
+            + texture(u_src, uv + vec2(0.0, u_texel.y)).rgb + texture(u_src, uv - vec2(0.0, u_texel.y)).rgb;
+    c = clamp(c + u_sharp * (4.0 * c - nb), 0.0, 1.0);
+  }
   c *= vec3(1.0 + 0.18 * u_temp, 1.0 - 0.12 * u_tint, 1.0 - 0.18 * u_temp);
   c *= 1.0 + u_gain * 0.5;
   float l = dot(clamp(c, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722));
@@ -43,7 +49,7 @@ export function curvesAreIdentity(c: Curves | undefined): boolean {
 
 /** Does this clip need the GPU pass at all? (Keeps clips without grading on the cheap 2D path.) */
 export function needsGrading(a: Adjustments): boolean {
-  return !!(a.temperature || a.tint || a.highlights || a.shadows || a.red || a.green || a.blue || a.vignette
+  return !!(a.temperature || a.tint || a.highlights || a.shadows || a.red || a.green || a.blue || a.vignette || a.sharpen
     || (a.lutAssetId && a.lutIntensity > 0) || !curvesAreIdentity(a.curves));
 }
 
@@ -120,7 +126,7 @@ export class ColorProcessor {
       const loc = gl.getAttribLocation(prog, 'a_pos');
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-      for (const n of ['u_src', 'u_curves', 'u_lut', 'u_crop', 'u_temp', 'u_tint', 'u_hi', 'u_sh', 'u_lutAmt', 'u_lutSize', 'u_vig', 'u_gain']) this.u[n] = gl.getUniformLocation(prog, n);
+      for (const n of ['u_src', 'u_curves', 'u_lut', 'u_crop', 'u_temp', 'u_tint', 'u_hi', 'u_sh', 'u_lutAmt', 'u_lutSize', 'u_vig', 'u_gain', 'u_sharp', 'u_texel']) this.u[n] = gl.getUniformLocation(prog, n);
       gl.uniform1i(this.u.u_src, 0); gl.uniform1i(this.u.u_curves, 1); gl.uniform1i(this.u.u_lut, 2);
       const tex2d = () => { const t = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
       this.srcTex = tex2d();
@@ -159,6 +165,8 @@ export class ColorProcessor {
     ctx.drawImage(src as CanvasImageSource, sx, sy, sw, sh, 0, 0, w, h);
     const img = ctx.getImageData(0, 0, w, h);
     const d = img.data;
+    const sharp = (a.sharpen ?? 0) / 100;
+    const orig = sharp > 0 ? new Uint8ClampedArray(d) : null;
     const curves = curvesTexture(a.curves);
     const t = a.temperature / 100, ti = a.tint / 100, hi = a.highlights / 100, shd = a.shadows / 100, vig = a.vignette / 100;
     const mr = (1 + 0.18 * t) * (1 + (a.red / 100) * 0.5), mg = (1 - 0.12 * ti) * (1 + (a.green / 100) * 0.5), mb = (1 - 0.18 * t) * (1 + (a.blue / 100) * 0.5);
@@ -169,7 +177,14 @@ export class ColorProcessor {
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4;
-        let r = (d[i] / 255) * mr, g = (d[i + 1] / 255) * mg, b = (d[i + 2] / 255) * mb;
+        let r0 = d[i] / 255, g0 = d[i + 1] / 255, b0 = d[i + 2] / 255;
+        if (orig) {
+          const xl = x > 0 ? i - 4 : i, xr = x < w - 1 ? i + 4 : i, yu = y > 0 ? i - w * 4 : i, yd = y < h - 1 ? i + w * 4 : i;
+          r0 = cl(r0 + sharp * (4 * r0 - (orig[xl] + orig[xr] + orig[yu] + orig[yd]) / 255));
+          g0 = cl(g0 + sharp * (4 * g0 - (orig[xl + 1] + orig[xr + 1] + orig[yu + 1] + orig[yd + 1]) / 255));
+          b0 = cl(b0 + sharp * (4 * b0 - (orig[xl + 2] + orig[xr + 2] + orig[yu + 2] + orig[yd + 2]) / 255));
+        }
+        let r = r0 * mr, g = g0 * mg, b = b0 * mb;
         const l = 0.2126 * cl(r) + 0.7152 * cl(g) + 0.0722 * cl(b);
         const add = shd * 0.3 * (1 - l) * (1 - l) + hi * 0.3 * l * l;
         r = cl(r + add); g = cl(g + add); b = cl(b + add);
@@ -247,6 +262,9 @@ export class ColorProcessor {
     gl.uniform1f(this.u.u_lutAmt, lut ? a.lutIntensity : 0);
     gl.uniform1f(this.u.u_lutSize, lut?.size ?? 2);
     gl.uniform1f(this.u.u_vig, a.vignette / 100);
+    gl.uniform1f(this.u.u_sharp, (a.sharpen ?? 0) / 100);
+    // one output pixel in source texture coordinates
+    gl.uniform2f(this.u.u_texel, sw / srcW / w, sh / srcH / h);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return canvas;
   }

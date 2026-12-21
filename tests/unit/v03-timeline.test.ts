@@ -52,3 +52,36 @@ describe('v0.3 timeline operations', () => {
     expect(formatTime(59.999, false)).toBe('00:59');
   });
 });
+
+import { clipGainAt, splitClip, trimClip } from '../../src/engine/timeline';
+import { retimeList } from '../../src/engine/animation';
+import type { AudioClip } from '../../src/types/project';
+
+describe('volume automation', () => {
+  const clip = (): AudioClip => ({ id: 'a', type: 'audio', assetId: 'x', start: 2, in: 0, out: 4, speed: 1, volume: 1, muted: false, fadeIn: 0, fadeOut: 0, preservePitch: true,
+    volumeKeys: [{ t: 0, v: 0, ease: 'linear' }, { t: 2, v: 1, ease: 'linear' }] });
+
+  it('interpolates gain from keyframes (linear) and holds after the last key', () => {
+    const c = clip();
+    expect(clipGainAt(c, 2)).toBe(0);
+    expect(clipGainAt(c, 3)).toBeCloseTo(0.5, 5);
+    expect(clipGainAt(c, 5)).toBe(1);
+  });
+
+  it('keeps the curve when a clip is split or start-trimmed', () => {
+    let p = newProject('t');
+    p = { ...p, tracks: p.tracks.map((t) => (t.type === 'audio' ? { ...t, clips: [clip()] } : t)) };
+    const r = splitClip(p, 'a', 3);
+    const clips = r.project.tracks.find((t) => t.type === 'audio')!.clips as AudioClip[];
+    expect(clipGainAt(clips[0], 2.5)).toBeCloseTo(0.25, 5);
+    expect(clipGainAt(clips[1], 3)).toBeCloseTo(0.5, 5);
+    expect(clipGainAt(clips[1], 3.5)).toBeCloseTo(0.75, 5);
+    const tr = trimClip(p, 'a', 'start', 3).tracks.find((t) => t.type === 'audio')!.clips[0] as AudioClip;
+    expect(tr.start).toBe(3);
+    expect(clipGainAt(tr, 3.5)).toBeCloseTo(0.75, 5);
+  });
+
+  it('retimeList adds edge keys with interpolated values', () => {
+    expect(retimeList([{ t: 0, v: 0, ease: 'linear' }, { t: 4, v: 4, ease: 'linear' }], 1, 2)).toEqual([{ t: 0, v: 1, ease: 'linear' }, { t: 2, v: 3, ease: 'linear' }]);
+  });
+});

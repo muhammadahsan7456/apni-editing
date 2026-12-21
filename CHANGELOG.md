@@ -14,6 +14,11 @@ Added — editing (tested in Chromium + Firefox)
 - Overlap handling: dropping a clip so it covers more than half of a neighbour moves it to the nearest free gap; small overlaps (cross dissolves) are kept.
 - Track reordering (move up/down within the same track type), which changes the draw order; saved with the project.
 - Zoom to fit.
+Added — effects and audio (tested in Chromium + Firefox)
+- Sharpen (unsharp mask) in the GPU grading pass with an identical CPU fallback; preview and export both measured crisper.
+- Looks: save the current grade under a name (stored in this browser, usable in every project), apply or delete it; Copy grade / Paste grade between clips.
+- Volume automation: volume keyframes (linear) on audio and video clips, previous/next navigation, clear; diamonds on the timeline; the curve is kept when clips are split or start-trimmed; used by the preview and the export mix.
+
 Changed — UI
 - Editor top bar: format chip (resolution · fps), grouped undo/redo, keyboard-shortcuts dialog (button or "?").
 - Preview: frame-accurate transport (go to start/end, ±1 s, ±1 frame), safe-zone guides, empty-project drop area that imports at the playhead.

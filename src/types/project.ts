@@ -45,6 +45,7 @@ export interface Adjustments {
   lutAssetId: string | null;
   lutIntensity: number; // 0..1
   vignette: number; // 0..100
+  sharpen: number; // 0..100 (unsharp mask, GPU/CPU pass)
 }
 
 export type FilterPreset = 'none' | 'mono' | 'sepia' | 'warm' | 'cool' | 'vivid' | 'fade' | 'noir' | 'golden' | 'teal-orange' | 'vintage';
@@ -92,6 +93,8 @@ export interface VideoClip extends ClipBase, VisualProps {
   fadeIn: number;
   fadeOut: number;
   preservePitch: boolean;
+  /** Volume automation: v = volume (0..2) at t seconds from the clip start. Overrides `volume` when set. */
+  volumeKeys?: Keyframe[];
   adjustments: Adjustments;
   transform: Transform;
 }
@@ -116,6 +119,7 @@ export interface AudioClip extends ClipBase {
   fadeIn: number;
   fadeOut: number;
   preservePitch: boolean;
+  volumeKeys?: Keyframe[];
 }
 
 export type TextAnimation = 'none' | 'fade' | 'slide-up' | 'pop' | 'typewriter';

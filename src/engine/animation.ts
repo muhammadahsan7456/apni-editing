@@ -118,3 +118,15 @@ export function transitionFx(tIn: Transition | null, tOut: Transition | null, lo
   if (tOut && tOut.duration > 0 && local > duration - tOut.duration) apply(tOut, (duration - local) / tOut.duration, false);
   return fx;
 }
+
+/**
+ * Re-base a single keyframe list onto [offset, offset + duration] of the old clip time, adding
+ * keys at both edges with the interpolated value so the curve is unchanged (used for volume
+ * automation when a clip is split or trimmed).
+ */
+export function retimeList(list: Keyframe[] | undefined, offset: number, duration: number): Keyframe[] | undefined {
+  if (!list?.length) return list;
+  const a = valueAt(list, offset, list[0].v), b = valueAt(list, offset + duration, list[list.length - 1].v);
+  const inner = list.filter((k) => k.t > offset + 1e-6 && k.t < offset + duration - 1e-6).map((k) => ({ ...k, t: k.t - offset }));
+  return [{ t: 0, v: a, ease: 'linear' }, ...inner, { t: duration, v: b, ease: 'linear' }];
+}

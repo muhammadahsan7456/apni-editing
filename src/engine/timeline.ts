@@ -6,7 +6,7 @@ import type {
   Adjustments, AudioClip, Clip, Curves, ImageClip, MediaAsset, Project, TextClip, Track, TrackType, Transform, Transition, VideoClip,
 } from '../types/project';
 import { uid } from '../utils/id';
-import { retimeKeyframes } from './animation';
+import { retimeKeyframes, retimeList, valueAt } from './animation';
 
 export const MIN_CLIP = 0.1; // seconds
 
@@ -17,7 +17,7 @@ export const identityCurves = (): Curves => ({ master: [0.25, 0.5, 0.75], r: [0.
 export const defaultAdjustments = (): Adjustments => ({
   brightness: 0, contrast: 0, saturation: 0, exposure: 0, blur: 0, filter: 'none',
   temperature: 0, tint: 0, highlights: 0, shadows: 0, red: 0, green: 0, blue: 0,
-  curves: identityCurves(), lutAssetId: null, lutIntensity: 1, vignette: 0,
+  curves: identityCurves(), lutAssetId: null, lutIntensity: 1, vignette: 0, sharpen: 0,
 });
 
 export const defaultTransform = (): Transform => ({
@@ -188,8 +188,8 @@ export function splitClip(p: Project, clipId: string, t: number): { project: Pro
     right = { ...clip, id: newId, start: t, duration: end - t, transitionIn: null, keyframes: retimeKeyframes(clip.keyframes, at, end - t) };
   } else {
     const cut = sourceTime(clip, t);
-    left = { ...clip, out: cut, fadeOut: 0 };
-    right = { ...clip, id: newId, start: t, in: cut, fadeIn: 0 };
+    left = { ...clip, out: cut, fadeOut: 0, volumeKeys: retimeList(clip.volumeKeys, 0, at) };
+    right = { ...clip, id: newId, start: t, in: cut, fadeIn: 0, volumeKeys: retimeList(clip.volumeKeys, at, end - t) };
     if (clip.type === 'video') {
       left = { ...(left as VideoClip), transitionOut: null, keyframes: retimeKeyframes(clip.keyframes, 0, at) };
       right = { ...(right as VideoClip), transitionIn: null, keyframes: retimeKeyframes(clip.keyframes, at, end - t) };
@@ -275,7 +275,9 @@ export function trimClip(p: Project, clipId: string, edge: 'start' | 'end', t: n
       newIn = Math.min(Math.max(0, newIn), c.out - MIN_CLIP * c.speed);
       const ns = c.start + (newIn - c.in) / c.speed;
       if (ns < 0) return c;
-      const moved = { ...c, in: newIn, start: ns };
+      const d = ns - c.start;
+      const vk = c.volumeKeys && (d > 0 ? retimeList(c.volumeKeys, d, end - ns) : c.volumeKeys.map((k) => ({ ...k, t: k.t - d })));
+      const moved = { ...c, in: newIn, start: ns, volumeKeys: vk };
       return c.type === 'video' ? { ...moved, keyframes: retimeKeyframes(c.keyframes, ns - c.start, end - ns) } as VideoClip : moved;
     }
     let newOut = c.in + (t - c.start) * c.speed;
@@ -334,7 +336,7 @@ export function clipGainAt(c: VideoClip | AudioClip, t: number): number {
   if (c.muted) return 0;
   const local = t - c.start;
   const d = clipDuration(c);
-  let g = c.volume;
+  let g = c.volumeKeys?.length ? valueAt(c.volumeKeys, local, c.volume) : c.volume;
   if (c.fadeIn > 0 && local < c.fadeIn) g *= Math.max(0, local / c.fadeIn);
   if (c.fadeOut > 0 && local > d - c.fadeOut) g *= Math.max(0, (d - local) / c.fadeOut);
   return g;
