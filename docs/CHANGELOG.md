@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased (0.3.0 in progress)
+## 1.0.0-rc.1 — 2026-12-22 — Release candidate (includes 0.3–0.6 work)
+Added — export, projects, site (tested in Chromium + Firefox)
+- Export frame shapes: a project can be exported as 16:9, 9:16, 1:1 or 4:5 in addition to its own shape, with Fit (bars) or Fill (centre crop); resolution support is probed per shape.
+- Project backup: Projects → Back up downloads one `.apni` file with the project and all its media; Import backup restores it as a new project (validated: wrong or truncated files are rejected with a message).
+- Preview time display is labelled for assistive tech ("Current time").
+Changed — honesty pass for release
+- Public Features, AI Tools, Pricing and Home pages updated to what actually works now (subtitles, silence removal, scene detection, 4K-if-supported, frame shapes); disabled fake login/sign-up fields removed from the account pages (accounts remain "planned").
+
 Added (tested in Chromium + Firefox on Linux)
 - Auto subtitles: on-device speech recognition with Whisper Base (multilingual, quantised, ~77 MB, MIT) running in ONNX Runtime Web via transformers.js inside a Web Worker. Audio never leaves the device; the model is downloaded once from huggingface.co only after the user confirms, then cached by the browser. Languages: English, Urdu, Hindi, Arabic, Punjabi, Bengali, Turkish, Spanish, French, German (chosen by the user; no auto-detect).
 - Subtitles panel: pick the clip and language, progress for download / reading audio / recognising, cancel; editable text and start/end times per subtitle; click to jump; delete; sync shift (±0.1 s for all); style presets (Classic, Boxed, Bold yellow, Minimal), font, size, position, outline, colour, box, bold.

@@ -55,7 +55,7 @@ export default function Settings() {
       <Card title="Browser compatibility">
         <p className="text-sm">{compat.ok ? 'Your browser supports everything Apni Editing needs, including MP4 export.' : `Missing: ${compat.missing.join(', ')}`}</p>
       </Card>
-      <p className="text-center text-xs text-ink-400">Apni Editing v0.2.0 · early access</p>
+      <p className="text-center text-xs text-ink-400">Apni Editing v1.0.0-rc.1 · release candidate</p>
       <ConfirmDialog open={confirm} onClose={() => setConfirm(false)} title="Delete everything?" message="All projects and imported media stored in this browser will be permanently deleted." confirmLabel="Delete everything"
         onConfirm={async () => { await clearAll(); toast.success('All local data deleted'); setInfo(await storageInfo()); }} />
     </div>

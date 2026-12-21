@@ -22,6 +22,14 @@ No system is completely secure. This documents what is done and what remains.
 - Storage: projects + media in IndexedDB (`apni-editing` DB), UI preferences only in localStorage (`apni-editing-settings`), exports streamed to the Origin Private File System (`apni-export-*.mp4`, auto-cleaned on next export). All are origin-scoped and never leave the device.
 - Fixed: media removed from a project is no longer hard-deleted while undo can still reference it; orphans are purged on next open.
 
+## Audit v1.0.0-rc.1 (2026-12-22) — verified
+- `npm audit`: 0 vulnerabilities (production and dev).
+- Network: the main bundle has no request code except Vite's same-origin module-preload helper. The only code that contacts another origin is the subtitle worker (`transcribe.worker-*.js`), which downloads the Whisper model from huggingface.co **only after the user confirms** the download dialog; it sends no user data (GET of public model files only). Audio is decoded and recognised inside the worker. ONNX Runtime's WebAssembly is served from our own origin (no CDN).
+- CSP (production): `script-src 'self' 'wasm-unsafe-eval'` (WebAssembly for speech recognition), `connect-src 'self' blob: data: https://huggingface.co https://*.huggingface.co https://*.hf.co`.
+- Automated tests: `security.spec.ts` (0 off-origin and 0 non-GET requests during import/edit/export, Chromium + Firefox); `subtitles.spec.ts` asserts no model request happens before consent and that SRT import makes none.
+- Imports validated: media (magic bytes, size limits), images (≤50 MB, ≤8192²), LUTs (.cube parser, ≤20 MB), SRT (≤2 MB, tags stripped, 500 chars per cue), backups (magic header, header ≤20 MB, exact size check, schema check, new ids so nothing is overwritten).
+- Storage: IndexedDB (projects, media), localStorage (UI settings, saved looks), Cache Storage `transformers-cache` (speech model), OPFS (export temp files). All origin-scoped.
+
 ## Known risks / to do
 | Risk | Mitigation plan |
 |---|---|
@@ -30,4 +38,5 @@ No system is completely secure. This documents what is done and what remains.
 | OPFS export files persist until the next export | Cleaned automatically on next export; add a Settings button later. |
 | `style-src 'unsafe-inline'` in CSP | Needed by React inline styles; acceptable risk, no user HTML is rendered. |
 | CSP is a meta tag | Move to HTTP headers when hosted. |
+| Speech model integrity | Downloaded over HTTPS from huggingface.co (onnx-community/whisper-base); not pinned to a hash yet — pin the revision before a public launch. |
 | Future backend (auth, sync) | Use hashed passwords (argon2), HTTP-only cookies, rate limiting, input validation (class-validator in NestJS). |

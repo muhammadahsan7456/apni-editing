@@ -36,19 +36,21 @@ Open **http://localhost:5173** in Chrome or Edge.
 ## Architecture
 See [`docs/TECHNICAL_ARCHITECTURE.md`](docs/TECHNICAL_ARCHITECTURE.md). In short: React UI → zustand store → pure timeline engine (`src/engine`) → preview engine (HTML video + Web Audio + canvas) and an export Web Worker (mediabunny + WebCodecs + OffscreenCanvas). Projects and media are stored in IndexedDB.
 
-## Current features
-- Public site: Home, Features, AI Tools, Pricing, About, Help/FAQ, Contact, Privacy, Terms, Login, Register.
-- Dashboard, New Project (16:9, 9:16, 1:1, 4:5; 24–60 fps), Projects (search, rename, duplicate, delete), Settings.
-- Import MP4/MOV/WebM video and MP3/WAV/M4A/OGG/FLAC audio with validation, thumbnails and waveforms.
-- Timeline: multiple video/audio/text tracks, drag to move (snapping), trim handles, split, delete (Shift+Del = ripple), duplicate, reorder, close gaps, zoom, mute/hide tracks.
-- Clip tools: speed 0.25–4×, scale, position, rotate, flip, crop, brightness, contrast, saturation, exposure, blur, 6 filter looks.
-- Audio: volume 0–200%, mute, fade in/out, multiple audio tracks.
-- Text: fonts, size, colour, box, bold, alignment, position, 5 animations; rendered into the export.
-- Undo/redo (100 steps), autosave, keyboard shortcuts, Beginner/Advanced modes, responsive layout.
-- Export: MP4 at 720p/1080p with progress, cancel, error handling, preview and download.
+## Current features (v1.0.0-rc.1)
+- Dashboard with drop-to-start, project cards, Projects page (search, rename, duplicate, delete, **backup / restore `.apni` files**), Settings.
+- Import video (MP4/MOV/WebM), audio (MP3/WAV/M4A/OGG/FLAC) and images (PNG/JPG/WebP) with validation, thumbnails and waveforms.
+- Multi-track timeline: move between tracks, trim, split, ripple delete, duplicate, multi-select (Shift/Ctrl-click, Ctrl+A), snapping with guide (toggle), overlap handling, track lock/hide/mute/solo/reorder, zoom and zoom-to-fit.
+- Image and sticker layers; keyframes (position, scale, rotation, opacity; linear/ease); transitions (fade, dissolve, slide, wipe, zoom, cross dissolve).
+- Colour: exposure, brightness, contrast, saturation, blur, sharpen, temperature, tint, highlights, shadows, RGB, curves, vignette, .cube LUTs, filters, saved looks, copy/paste grade (GPU with CPU fallback).
+- Audio: multiple tracks, volume 0–200 %, volume automation, mute/solo, fades, pitch-preserving speed (WSOLA).
+- Text: fonts, weight, colour, outline, shadow, box, animations, lower thirds.
+- **Auto subtitles** on your device (Whisper Base via transformers.js, one-time ~77 MB model download after you agree), editable text/timing/style, SRT import/export, burned into the export.
+- Smart tools: silence removal, scene-cut split (no model, no network).
+- Export MP4: 720p–4K where the browser can encode it, frame shape project/16:9/9:16/1:1/4:5 (fit or fill), 24–60 fps, quality or bitrate, codec choice, progress, cancel.
+- Undo/redo (100 steps), autosave, keyboard shortcuts (press `?`), Beginner/Advanced modes, responsive layout.
 
 ## Quality
-Latest audit: [`docs/QA_REPORT.md`](docs/QA_REPORT.md) (v0.1.1). Changelog: [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
+Latest audit: [`docs/QA_REPORT.md`](docs/QA_REPORT.md). Progress: [`DEVELOPMENT_PROGRESS.md`](DEVELOPMENT_PROGRESS.md). Changelog: [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 
 ## Updating an existing clone
 ```powershell
@@ -59,13 +61,14 @@ npm run dev
 ```
 
 ## Known limitations
-- Export needs WebCodecs (Chrome/Edge 94+, recent Firefox). Safari is not supported yet.
-- Audio codec is AAC when the browser can encode it, otherwise Opus-in-MP4 (seen on Linux Chromium/Firefox). Some older players can't play Opus-in-MP4 audio.
-- Tested in Chromium 161 and Firefox 162 (Linux); not yet on Windows Chrome/Edge, Safari or real phones.
-- Changing speed also changes audio pitch (no time-stretch yet).
-- Very large files (>2 GB) and 4K have not been tested.
-- AI tools, keyframes, transitions, cloud sync and accounts are planned, not implemented.
-- Clearing browser data deletes local projects.
+- Export needs WebCodecs (Chrome/Edge 94+, recent Firefox). Safari is not supported or tested.
+- Tested automatically in Chromium 161 and Firefox 162 on Linux only. Windows Chrome/Edge, Safari and real phones still need a manual check.
+- Audio is AAC when the browser can encode it, otherwise Opus-in-MP4 (Linux browsers). HEVC export depends on the browser.
+- Without WebGL2 (e.g. Firefox on some systems) colour grading runs on the CPU, so preview can be slower.
+- Auto subtitles need internet once for the model download; accuracy depends on audio quality, and Urdu accuracy of Whisper Base is limited. There is no automatic language detection (choose the language).
+- Pitch-preserving speed works for clips up to 10 minutes; longer clips change pitch.
+- Effect order is fixed (effects can't be reordered). Reverse playback, background removal, accounts and cloud sync are not implemented.
+- Clearing browser data deletes local projects — use Projects → Back up.
 
 ## Documentation
 `docs/` contains the audit, architecture, roadmap, dependencies, security plan, testing strategy and changelog.

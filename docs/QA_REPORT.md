@@ -1,3 +1,25 @@
+# QA Report — v1.0.0-rc.1 (2026-12-22)
+
+Environment: Linux arm64 sandbox, Chromium 161 + Firefox 162 headless (Playwright), Pixel 7 emulation. Not available here: Windows Chrome/Edge, Safari, real phones.
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | ✅ 0 errors |
+| `npm run lint` (oxlint) | ✅ 0 warnings, 0 errors |
+| `npm test` (Vitest) | ✅ 51/51 |
+| `npm run build` | ✅ |
+| `npm audit` (all deps) | ✅ 0 vulnerabilities |
+| Playwright full suite incl. 60 MB / 1080p perf test (Chromium desktop, Pixel 7, Firefox; 3 workers) | ✅ 98 passed, 0 failed (11.2 min) |
+| Perf test alone (Chromium) | import 61 MB 1.2 s · heap 10–13 MB · 10 splits 3.1 s · 10 undos 0.6 s · 720p export of 60 s 1080p in 43.2 s (v0.1.1: 42 s) |
+
+New e2e suites since 0.2.0: `subtitles` (on-device Whisper transcription of a spoken test clip — transcript "hello and welcome to the editing. this video was edited in the browser." — edit, style, undo, save/reload, SRT round trip, burned-in subtitles found in the exported MP4), `v03-editing` (multi-select, snapping, overlap, track reorder + reload, transport, shortcuts, empty-preview import), `v05-effects-audio` (sharpen measured on preview and exported frames, looks, copy/paste grade, volume automation measured on exported audio RMS), `v06-export` (9:16 fit/fill and 1:1 sizes and pixels), `v06-backup` (backup → delete → restore → play; damaged files rejected). All run in Chromium and Firefox.
+
+Bugs found and fixed in this cycle: timecode frame off-by-one from floating point; "Subtitle" text preset vs "Subtitles" tab name clash in tests; Firefox preview frame arriving late under load (tests now wait for the decoded frame); perf test read the wrong timecode element after the redesign (now uses the labelled "Current time").
+
+Release decision: tagged **v1.0.0-rc.1**, not v1.0.0. Every automated criterion passes, but the release checklist requires a real-browser check on Windows Chrome/Edge (the owner's platform), which cannot be run from this environment. See `docs/RELEASE_CHECKLIST.md`.
+
+---
+
 # QA Report — v0.2.0 addendum (2026-12-20)
 
 Environment: same Linux arm64 sandbox, Chromium 161 + Firefox 162 headless (no GPU). Not tested: Windows Chrome/Edge, Safari, real phones.
