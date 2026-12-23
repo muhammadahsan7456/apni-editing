@@ -4,7 +4,7 @@ import { Dialog } from '../../components/ui/Dialog';
 import { Button } from '../../components/ui/Button';
 import { useProject } from '../../stores/editorStore';
 import { useSettings } from '../../stores/settingsStore';
-import { AUDIO_CODECS, EXPORT_PRESETS, FPS_CHOICES, VIDEO_CODECS, presetSize, probeEncoders, startExport, type OutputShape, type Reframe, type AudioCodecChoice, type EncoderSupport, type ExportPreset, type ExportProgress, type QualityChoice, type VideoCodecChoice } from '../../services/exporter';
+import { AUDIO_BITRATES, AUDIO_CODECS, EXPORT_PRESETS, clampRatio, type CustomRatio, FPS_CHOICES, VIDEO_CODECS, presetSize, probeEncoders, startExport, type OutputShape, type Reframe, type AudioCodecChoice, type EncoderSupport, type ExportPreset, type ExportProgress, type QualityChoice, type VideoCodecChoice } from '../../services/exporter';
 import { checkCompatibility } from '../../services/compat';
 import { projectDuration } from '../../engine/timeline';
 import { formatBytes, formatTime, safeFileName } from '../../utils/format';
@@ -22,6 +22,9 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [aCodec, setACodec] = useState<AudioCodecChoice>('auto');
   const [outShape, setOutShape] = useState<OutputShape>('project');
   const [reframe, setReframe] = useState<Reframe>('fit');
+  const [custom, setCustom] = useState<CustomRatio>({ w: 21, h: 9 });
+  const [abr, setAbr] = useState<number>(192);
+  const [fileName, setFileName] = useState('');
   const [support, setSupport] = useState<EncoderSupport | null>(null);
   const [state, setState] = useState<State>({ kind: 'idle' });
   const cancelRef = useRef<(() => void) | null>(null);
@@ -33,25 +36,27 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   useEffect(() => {
     if (!open || !project || !compat.canExport) return;
     let alive = true;
-    probeEncoders(project, outShape).then((s) => { if (alive) setSupport(s); }).catch(() => {});
+    probeEncoders(project, outShape, custom).then((s) => { if (alive) setSupport(s); }).catch(() => {});
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, pid, shape, outShape]);
+  }, [open, pid, shape, outShape, custom.w, custom.h]);
   if (!project) return null;
   const outFps = fps ?? project.settings.fps;
   const bitrate = Number(mbps) > 0 ? Math.min(200, Number(mbps)) * 1e6 : undefined;
   const dur = projectDuration(project);
-  const size = presetSize(project, preset, outShape);
+  const size = presetSize(project, preset, outShape, custom);
+  const outName = safeFileName(fileName.trim().replace(/\.mp4$/i, '') || project.name, 'mp4');
   const shapes: { id: OutputShape; label: string; w: number; h: number }[] = [
     { id: 'project', label: 'Project', w: project.settings.width, h: project.settings.height },
     ...(['16:9', '9:16', '1:1', '4:5'] as const).map((id) => { const [w, h] = id.split(':').map(Number); return { id, label: id, w, h }; })
       .filter((s) => Math.abs(s.w / s.h - project.settings.width / project.settings.height) > 0.01),
+    { id: 'custom', label: 'Custom', w: custom.w, h: custom.h },
   ];
 
   const run = async () => {
     const started = performance.now();
     setState({ kind: 'running', p: { phase: 'preparing', value: 0 }, started });
-    const job = startExport(project, { preset, fps: outFps, quality, bitrate, videoCodec: vCodec, audioCodec: aCodec, shape: outShape, reframe }, (p) => setState({ kind: 'running', p, started }));
+    const job = startExport(project, { preset, fps: outFps, quality, bitrate, videoCodec: vCodec, audioCodec: aCodec, shape: outShape, reframe, custom, audioBitrate: abr * 1000 }, (p) => setState({ kind: 'running', p, started }));
     cancelRef.current = job.cancel;
     try {
       const r = await job.promise;
@@ -98,7 +103,16 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
               <div className="mt-2 flex items-center gap-2 text-xs text-ink-400" role="group" aria-label="Reframe">
                 <button onClick={() => setReframe('fit')} aria-pressed={reframe === 'fit'} className={`chip ${reframe === 'fit' ? 'chip-on' : ''}`}>Fit (bars)</button>
                 <button onClick={() => setReframe('fill')} aria-pressed={reframe === 'fill'} className={`chip ${reframe === 'fill' ? 'chip-on' : ''}`}>Fill (crop centre)</button>
-                <span>For a custom framing, create a {outShape} project instead.</span>
+                <span>For a custom framing, create a project in that shape instead.</span>
+              </div>
+            )}
+            {outShape === 'custom' && (
+              <div className="mt-2 flex items-center gap-2 text-xs text-ink-300" role="group" aria-label="Custom aspect ratio">
+                Ratio
+                <input aria-label="Ratio width" inputMode="numeric" className="field w-14 text-center" value={custom.w} onChange={(e) => setCustom((c) => ({ ...c, w: Number(e.target.value.replace(/\D/g, '')) || 0 }))} onBlur={() => setCustom((c) => clampRatio(c))} />
+                :
+                <input aria-label="Ratio height" inputMode="numeric" className="field w-14 text-center" value={custom.h} onChange={(e) => setCustom((c) => ({ ...c, h: Number(e.target.value.replace(/\D/g, '')) || 0 }))} onBlur={() => setCustom((c) => clampRatio(c))} />
+                <span className="text-ink-500">between 1:4 and 4:1</span>
               </div>
             )}
           </div>
@@ -106,7 +120,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
             <p className="section-title mb-2">Resolution</p>
             <div className="grid grid-cols-2 gap-2">
               {(Object.keys(EXPORT_PRESETS) as ExportPreset[]).map((k) => {
-                const s = presetSize(project, k, outShape);
+                const s = presetSize(project, k, outShape, custom);
                 const ok = support ? support.presets[k] : k === '720p' || k === '1080p';
                 return (
                   <button key={k} onClick={() => setPreset(k)} aria-pressed={preset === k} disabled={!ok}
@@ -119,6 +133,10 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
               })}
             </div>
           </div>
+          <label className="block text-xs">
+            <span className="section-title mb-2 block">File name</span>
+            <span className="flex items-center gap-2"><input aria-label="File name" className="field min-w-0 flex-1" placeholder={project.name} maxLength={80} value={fileName} onChange={(e) => setFileName(e.target.value)} /><span className="text-ink-500">.mp4</span></span>
+          </label>
           <div>
             <p className="section-title mb-2">Quality</p>
             <div className="grid grid-cols-4 gap-2">
@@ -140,6 +158,11 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                 <select aria-label="Video codec" className="field w-full" value={vCodec} onChange={(e) => setVCodec(e.target.value as VideoCodecChoice)}>
                   <option value="auto">Auto (best supported)</option>
                   {VIDEO_CODECS.map((c) => <option key={c.id} value={c.id} disabled={support ? !support.video[c.id] : false}>{c.label}{support && !support.video[c.id] ? ' — not supported' : ''}</option>)}
+                </select>
+              </label>
+              <label className="space-y-1"><span className="text-ink-400">Audio quality</span>
+                <select aria-label="Audio quality" className="field w-full" value={abr} onChange={(e) => setAbr(Number(e.target.value))}>
+                  {AUDIO_BITRATES.map((b) => <option key={b} value={b}>{b} kbps{b === 192 ? ' (default)' : ''}</option>)}
                 </select>
               </label>
               <label className="space-y-1"><span className="text-ink-400">Audio codec</span>
@@ -167,7 +190,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
           <p className="font-medium">Your video is ready</p>
           <p className="text-xs text-ink-400">{formatBytes(state.size)} · {state.codecs} · rendered in {state.secs.toFixed(1)}s</p>
           <video src={state.url} controls className="mx-auto max-h-56 rounded-lg bg-black" />
-          <a href={state.url} download={safeFileName(project.name, 'mp4')} className="btn-primary h-10 w-full text-sm"><Download size={16} /> Download MP4</a>
+          <a href={state.url} download={outName} className="btn-primary h-10 w-full text-sm"><Download size={16} /> Download MP4</a>
           <button className="text-xs text-ink-400 hover:text-white" onClick={reset}>Export again</button>
         </div>
       ) : (

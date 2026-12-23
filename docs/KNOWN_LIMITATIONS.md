@@ -30,6 +30,14 @@ Honest list of what Apni Editing does not do (yet), and why. Updated as the miss
 - Masks are static shapes (not keyframed yet) and follow the clip's own picture, including flips.
 - Chroma key works best on evenly lit green or blue screens; it is not AI background removal.
 
+## Export
+- No export queue: one export runs at a time (it uses the browser's whole video encoder). Start the next one when the first finishes.
+- 4K and 1440p depend on the browser and graphics hardware; sizes the browser cannot encode are shown disabled.
+
+## Performance
+- Each video clip on the timeline uses its own browser video element for preview. Projects with many video clips (more than about 100) use more memory, and undo or redo can take close to a second.
+- Preview grading and effects run at preview size; export renders at full size, so export is slower than real time on most laptops.
+
 ## Browsers
 - Export needs WebCodecs (Chrome/Edge 94+, Firefox 130+ desktop). Safari is not tested.
 - Linux Chromium/Firefox encode audio as Opus; AAC is used only where the browser provides an AAC encoder (Windows/macOS Chrome/Edge usually do). Not yet verified on Windows.
@@ -37,7 +45,7 @@ Honest list of what Apni Editing does not do (yet), and why. Updated as the miss
 
 ## Data
 - Projects and media live in this browser's storage (IndexedDB). Clearing site data deletes them; use **Back up (.apni)** to keep a copy.
-- Undo history is kept in memory only and is lost when the page is closed.
+- Undo history after a reload is limited to the last 30 steps (and about 1.5 MB) per project and lives in this browser only; it is not part of .apni backups.
 
 ## Subtitles
 - Speech recognition runs on the device with Whisper Base (~77 MB, downloaded once after consent). Accuracy for Urdu and noisy audio is limited.

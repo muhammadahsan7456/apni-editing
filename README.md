@@ -36,21 +36,22 @@ Open **http://localhost:5173** in Chrome or Edge.
 ## Architecture
 See [`docs/TECHNICAL_ARCHITECTURE.md`](docs/TECHNICAL_ARCHITECTURE.md). In short: React UI → zustand store → pure timeline engine (`src/engine`) → preview engine (HTML video + Web Audio + canvas) and an export Web Worker (mediabunny + WebCodecs + OffscreenCanvas). Projects and media are stored in IndexedDB.
 
-## Current features (v1.0.0-rc.1)
-- Dashboard with drop-to-start, project cards, Projects page (search, rename, duplicate, delete, **backup / restore `.apni` files**), Settings.
-- Import video (MP4/MOV/WebM), audio (MP3/WAV/M4A/OGG/FLAC) and images (PNG/JPG/WebP) with validation, thumbnails and waveforms.
-- Multi-track timeline: move between tracks, trim, split, ripple delete, duplicate, multi-select (Shift/Ctrl-click, Ctrl+A), snapping with guide (toggle), overlap handling, track lock/hide/mute/solo/reorder, zoom and zoom-to-fit.
-- Image and sticker layers; keyframes (position, scale, rotation, opacity; linear/ease); transitions (fade, dissolve, slide, wipe, zoom, cross dissolve).
-- Colour: exposure, brightness, contrast, saturation, blur, sharpen, temperature, tint, highlights, shadows, RGB, curves, vignette, .cube LUTs, filters, saved looks, copy/paste grade (GPU with CPU fallback).
-- Audio: multiple tracks, volume 0–200 %, volume automation, mute/solo, fades, pitch-preserving speed (WSOLA).
-- Text: fonts, weight, colour, outline, shadow, box, animations, lower thirds.
-- **Auto subtitles** on your device (Whisper Base via transformers.js, one-time ~77 MB model download after you agree), editable text/timing/style, SRT import/export, burned into the export.
-- Smart tools: silence removal, scene-cut split (no model, no network).
-- Export MP4: 720p–4K where the browser can encode it, frame shape project/16:9/9:16/1:1/4:5 (fit or fill), 24–60 fps, quality or bitrate, codec choice, progress, cancel.
-- Undo/redo (100 steps), autosave, keyboard shortcuts (press `?`), Beginner/Advanced modes, responsive layout.
+## Current features (beta, December 2026)
+Full matrix with test evidence: [`docs/FEATURE_STATUS.md`](docs/FEATURE_STATUS.md).
+- Projects: templates, autosave, undo that survives reload, rename/duplicate/delete, **backup / restore `.apni`**, storage meter.
+- Import video, audio, images and fonts (stays on your device).
+- Timeline: multi-select, groups, ripple editing, snapping, track menu (rename, lock, hide, mute, solo, reorder), edit-point navigation, frame-accurate moves, zoom/fit.
+- Motion: keyframes for transform, opacity and effects with bezier eases; speed 0.25–4× with pitch keep; speed ramps.
+- Effects studio (searchable stack, glow, grayscale, sepia, hue, blur, sharpen, vignette), transitions incl. blur, looks.
+- Colour: white balance, tone, whites/blacks, vibrance, RGB, HSL, colour wheels, curves, LUTs, before/after (GPU + CPU fallback).
+- Audio: EQ with presets, basic rumble/hiss filter, ducking, detach audio, volume automation, loudness normalise.
+- Subtitles on your device (Whisper Base, opt-in download), karaoke/word highlight, caption animation, split/merge, speaker labels, SRT.
+- Text and graphics: presets and lower thirds, letter/line spacing, outline/box/shadow, shapes, stickers.
+- Masks (rectangle/ellipse, feather, invert) and chroma key.
+- Export MP4: 720p–4K (probed), 16:9/9:16/1:1/4:5/custom ratio, 24–60 fps, quality/bitrate, codec, audio quality, file name, cancel/retry.
 
 ## Quality
-Latest audit: [`docs/QA_REPORT.md`](docs/QA_REPORT.md). Progress: [`DEVELOPMENT_PROGRESS.md`](DEVELOPMENT_PROGRESS.md). Changelog: [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
+Latest audit: [`docs/QA_REPORT.md`](docs/QA_REPORT.md). How to test: [`docs/TESTING_GUIDE.md`](docs/TESTING_GUIDE.md). Limits: [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md). Progress: [`DEVELOPMENT_PROGRESS.md`](DEVELOPMENT_PROGRESS.md). Changelog: [`docs/CHANGELOG.md`](docs/CHANGELOG.md).
 
 ## Updating an existing clone
 ```powershell
@@ -67,7 +68,7 @@ npm run dev
 - Without WebGL2 (e.g. Firefox on some systems) colour grading runs on the CPU, so preview can be slower.
 - Auto subtitles need internet once for the model download; accuracy depends on audio quality, and Urdu accuracy of Whisper Base is limited. There is no automatic language detection (choose the language).
 - Pitch-preserving speed works for clips up to 10 minutes; longer clips change pitch.
-- Effect order is fixed (effects can't be reordered). Reverse playback, background removal, accounts and cloud sync are not implemented.
+- Effect order is fixed. Reverse playback, background removal, subject-tracking reframe, export queue, accounts and cloud sync are not implemented. Full list: docs/KNOWN_LIMITATIONS.md.
 - Clearing browser data deletes local projects — use Projects → Back up.
 
 ## Documentation

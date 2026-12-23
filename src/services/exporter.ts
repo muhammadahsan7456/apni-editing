@@ -28,10 +28,10 @@ export interface EncoderSupport {
 }
 
 /** Ask the browser which resolutions and codecs it can actually encode (no guessing). */
-export async function probeEncoders(project: Project, shape: OutputShape = 'project'): Promise<EncoderSupport> {
+export async function probeEncoders(project: Project, shape: OutputShape = 'project', custom?: CustomRatio): Promise<EncoderSupport> {
   const presets = {} as EncoderSupport['presets'];
   for (const k of Object.keys(EXPORT_PRESETS) as ExportPreset[]) {
-    const s = presetSize(project, k, shape);
+    const s = presetSize(project, k, shape, custom);
     let ok = false;
     for (const c of ['avc', 'vp9', 'av1', 'hevc'] as const) {
       try { if (await canEncodeVideo(c, { width: s.width, height: s.height })) { ok = true; break; } } catch { /* unsupported */ }
@@ -48,12 +48,24 @@ export async function probeEncoders(project: Project, shape: OutputShape = 'proj
 export type ExportPreset = keyof typeof EXPORT_PRESETS;
 
 /** Output frame shape: the project's own, or a social format (the video is fitted or cropped into it). */
-export type OutputShape = 'project' | '16:9' | '9:16' | '1:1' | '4:5';
+export type OutputShape = 'project' | '16:9' | '9:16' | '1:1' | '4:5' | 'custom';
+/** Custom aspect ratio for shape 'custom', e.g. { w: 21, h: 9 } (limited to 1:4 … 4:1). */
+export interface CustomRatio { w: number; h: number }
+export const AUDIO_BITRATES = [96, 128, 192, 256, 320] as const;
+
+export function clampRatio(r: CustomRatio): CustomRatio {
+  const w = Math.min(64, Math.max(1, Math.round(r.w || 1))), h = Math.min(64, Math.max(1, Math.round(r.h || 1)));
+  const q = w / h;
+  if (q > 4) return { w: 4, h: 1 };
+  if (q < 0.25) return { w: 1, h: 4 };
+  return { w, h };
+}
 export type Reframe = 'fit' | 'fill';
 
 /** Output size for a preset (short side = preset) in the project's shape or another one. */
-export function presetSize(project: Project, preset: ExportPreset, shape: OutputShape = 'project') {
-  const { width, height } = shape === 'project' ? project.settings : ASPECT_PRESETS[shape];
+export function presetSize(project: Project, preset: ExportPreset, shape: OutputShape = 'project', custom?: CustomRatio) {
+  const c = custom ? clampRatio(custom) : { w: 16, h: 9 };
+  const { width, height } = shape === 'project' ? project.settings : shape === 'custom' ? { width: c.w, height: c.h } : ASPECT_PRESETS[shape];
   const short = EXPORT_PRESETS[preset].short;
   const k = short / Math.min(width, height);
   const even = (n: number) => Math.round(n / 2) * 2;
@@ -65,7 +77,7 @@ export interface ExportResult { blob: Blob; videoCodec: string; audioCodec: stri
 
 export function startExport(
   project: Project,
-  opts: { preset: ExportPreset; fps: number; quality: QualityChoice; bitrate?: number; videoCodec?: VideoCodecChoice; audioCodec?: AudioCodecChoice; shape?: OutputShape; reframe?: Reframe },
+  opts: { preset: ExportPreset; fps: number; quality: QualityChoice; bitrate?: number; videoCodec?: VideoCodecChoice; audioCodec?: AudioCodecChoice; shape?: OutputShape; reframe?: Reframe; custom?: CustomRatio; audioBitrate?: number },
   onProgress: (p: ExportProgress) => void,
 ): { promise: Promise<ExportResult>; cancel: () => void } {
   const worker = new Worker(new URL('../workers/export.worker.ts', import.meta.url), { type: 'module' });
@@ -95,10 +107,10 @@ export function startExport(
         const b = await getMedia(id);
         if (b) media[id] = b;
       }
-      const size = presetSize(project, opts.preset, opts.shape ?? 'project');
+      const size = presetSize(project, opts.preset, opts.shape ?? 'project', opts.custom);
       const req: ExportRequest = {
         type: 'start', project, media, width: size.width, height: size.height, fps: opts.fps, quality: opts.quality,
-        bitrate: opts.bitrate, videoCodec: opts.videoCodec, audioCodec: opts.audioCodec, reframe: opts.reframe ?? 'fit',
+        bitrate: opts.bitrate, videoCodec: opts.videoCodec, audioCodec: opts.audioCodec, audioBitrate: opts.audioBitrate, reframe: opts.reframe ?? 'fit',
       };
       worker.postMessage(req);
     })().catch((err) => { finish(); reject(err); });

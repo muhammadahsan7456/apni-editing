@@ -57,6 +57,7 @@ export async function deleteProject(id: string): Promise<void> {
   const keys = await tx.objectStore('media').index('projectId').getAllKeys(id);
   for (const k of keys) await tx.objectStore('media').delete(k);
   await tx.done;
+  try { localStorage.removeItem(`apni:history:${id}`); } catch { /* ignore */ }
 }
 
 export async function putMedia(id: string, projectId: string, blob: Blob): Promise<void> {

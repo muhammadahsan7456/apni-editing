@@ -13,6 +13,7 @@ const VIEWPORTS = [
   { name: 'large-phone', width: 430, height: 932 },
   { name: 'tablet-portrait', width: 768, height: 1024 },
   { name: 'tablet-landscape', width: 1024, height: 768 },
+  { name: 'hd-laptop', width: 1280, height: 720 },
   { name: 'laptop', width: 1366, height: 768 },
   { name: 'desktop', width: 1440, height: 900 },
   { name: 'large-desktop', width: 1920, height: 1080 },

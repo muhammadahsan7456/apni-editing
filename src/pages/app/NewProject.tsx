@@ -8,12 +8,14 @@ import { ACCEPT } from '../../services/media';
 import { importIntoProject } from '../../features/media/importMedia';
 import { Button } from '../../components/ui/Button';
 import { toast } from '../../components/ui/toastStore';
+import { TEMPLATES, applyTemplate } from '../../services/templates';
 
 export default function NewProject() {
   const [name, setName] = useState('');
   const [aspect, setAspect] = useState<AspectPreset>('9:16');
   const [fps, setFps] = useState(30);
   const [files, setFiles] = useState<File[]>([]);
+  const [template, setTemplate] = useState<string>('');
   const [busy, setBusy] = useState<string | null>(null);
   const [drag, setDrag] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -23,6 +25,8 @@ export default function NewProject() {
     setBusy('Creating project…');
     try {
       let p = newProject(name || 'Untitled project', aspect, fps);
+      const tpl = TEMPLATES.find((t) => t.id === template);
+      if (tpl) p = applyTemplate(p, tpl);
       await saveProject(p);
       if (files.length) {
         const r = await importIntoProject(p, files, { addToTimeline: true, onStep: (n, i, total) => setBusy(`Importing ${i + 1}/${total}: ${n}`) });
@@ -47,6 +51,19 @@ export default function NewProject() {
           <label className="label" htmlFor="np-name">Project name</label>
           <input id="np-name" className="field" placeholder="e.g. Product launch reel" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
         </div>
+        <fieldset>
+          <legend className="label">Start from</legend>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4" role="group" aria-label="Template">
+            {[{ id: '', name: 'Blank', description: 'Empty timeline', aspect: null as null | AspectPreset }, ...TEMPLATES].map((t) => (
+              <button key={t.id || 'blank'} type="button" aria-pressed={template === t.id} aria-label={`Template ${t.name}`}
+                onClick={() => { setTemplate(t.id); if (t.aspect) setAspect(t.aspect); }}
+                className={`rounded-lg border p-3 text-left transition ${template === t.id ? 'border-ember-500 bg-ember-500/5' : 'border-ink-200 dark:border-ink-800'}`}>
+                <span className="block text-sm font-semibold">{t.name}</span>
+                <span className="text-xs text-ink-500 dark:text-ink-400">{t.description}{t.aspect ? ` · ${t.aspect}` : ''}</span>
+              </button>
+            ))}
+          </div>
+        </fieldset>
         <fieldset>
           <legend className="label">Aspect ratio</legend>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">

@@ -4,6 +4,7 @@ import { Loader2, SlidersHorizontal } from 'lucide-react';
 import { PreviewEngine } from '../../engine/preview';
 import { getMedia, getProject, purgeOrphanMedia, saveProject } from '../../services/storage';
 import { isValidProject, migrateProject } from '../../services/projects';
+import { loadUndo, saveUndo } from '../../services/undoStore';
 import { useEditor, useProject } from '../../stores/editorStore';
 import { useSettings } from '../../stores/settingsStore';
 import { useApplyTheme } from '../../hooks/useTheme';
@@ -46,6 +47,8 @@ export default function EditorPage() {
         if (!alive) return;
         if (!p || !isValidProject(p)) { setError('This project could not be found in this browser.'); return; }
         load(migrateProject(p));
+        const undo = loadUndo(p.id, p.updatedAt);
+        if (undo) useEditor.getState().restoreHistory(undo.past.map(migrateProject), undo.future.map(migrateProject));
         purgeOrphanMedia(p).catch(() => {});
       } catch {
         setError('Could not open browser storage. Private/incognito windows may block it.');
@@ -63,7 +66,10 @@ export default function EditorPage() {
     if (!p) return;
     useEditor.getState().setSaveStatus('saving');
     try {
-      await saveProject({ ...p, updatedAt: Date.now() });
+      const at = Date.now();
+      await saveProject({ ...p, updatedAt: at });
+      const h = useEditor.getState().history;
+      if (h && h.present === p) saveUndo(p.id, at, h);
       if (useEditor.getState().history?.present === p) useEditor.getState().setSaveStatus('saved');
       else useEditor.getState().setSaveStatus('unsaved');
     } catch (e) {

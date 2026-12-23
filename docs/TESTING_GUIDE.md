@@ -1,0 +1,32 @@
+# Testing guide
+
+## Automated (developer machine)
+
+```bash
+npm ci
+npx playwright install chromium firefox      # first time only
+npm run typecheck && npm run lint && npm test && npm run build
+npx playwright test --grep-invert "large 1080p"   # full suite without the 60 MB perf file
+npx playwright test perf                           # perf test (needs tests/fixtures/large, see README)
+```
+
+- Playwright starts its own `vite preview` on port 4173; close other previews first.
+- `ffmpeg`/`ffprobe` on the PATH enable the output checks (dimensions, fps, colours, audio levels). Without them those checks are skipped, not passed.
+- Subtitles tests use a local copy of the speech model: `node scripts/fetch-speech-model.mjs` (downloads once into `tests/fixtures/models`, git-ignored).
+- Projects: `desktop-chromium` (1440×900), `mobile-chromium` (Pixel 7 emulation, responsive suite), `desktop-firefox`.
+- Live site: the same specs run against https://apni-editing.vercel.app with `BASE_URL` and `PW_NO_SERVER=1`.
+
+What the suites check (examples): saved project JSON after each edit and undo; preview canvas pixels (colour, brightness, masks, captions); exported MP4 with ffprobe/ffmpeg (size, frame rate, audio bitrate, A/V duration, colour of frames, tone levels, karaoke pixels); no console errors; no network requests during import/edit/export (security.spec).
+
+## Manual checklist on Windows (Chrome and Edge) — please run, these are NOT TESTED here
+
+1. Open https://apni-editing.vercel.app → **Start editing** → New project → choose a template → Create.
+2. Drag a phone video (MP4) into the editor. It plays in the preview with sound.
+3. Press `S` to split, `Ctrl+Z` / `Ctrl+Shift+Z` to undo/redo. Reload the page: Undo still works.
+4. Effects tool → search "glow" → Add. Color tab → move a colour wheel. Preview ◫ shows before/after.
+5. Audio tab → EQ "Voice boost"; Smart tool → Normalize loudness.
+6. Subtitles tool → Generate (accept the one-time model download) → pick **Karaoke** style.
+7. Export → 1080p → Advanced: check that **AAC** is offered → Export MP4 → play the file in Windows Media Player / VLC. Check picture, sound and captions.
+8. Projects page → Back up (.apni) → delete the project → Restore the backup.
+
+Write down any step that fails (with a screenshot) and send it back.

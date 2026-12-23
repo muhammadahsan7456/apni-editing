@@ -50,23 +50,52 @@ export class PreviewEngine {
 
   async setProject(p: Project) {
     this.project = p;
-    // create players for new clips, drop removed ones
-    const live = new Set<string>();
+    // drop players of removed clips (or clips whose media changed), then create the ones near the playhead
+    const live = new Map<string, string>();
     for (const a of p.assets) if (a.kind === 'font' && a.fontFamily) void this.loadFont(a.id, a.fontFamily);
     for (const tr of p.tracks) for (const c of tr.clips) {
       if (c.type === 'image') void this.loadImage(c.assetId);
       if ((c.type === 'video' || c.type === 'image') && c.adjustments.lutAssetId) void this.loadLut(c.adjustments.lutAssetId);
-      if (c.type === 'text' || c.type === 'image') continue;
-      live.add(c.id);
-      const existing = this.players.get(c.id);
-      if (!existing || existing.assetId !== c.assetId) {
-        if (existing) this.disposePlayer(c.id);
-        await this.createPlayer(c);
-      }
+      if (c.type === 'video' || c.type === 'audio') live.set(c.id, c.assetId);
     }
-    for (const id of [...this.players.keys()]) if (!live.has(id)) this.disposePlayer(id);
+    for (const [id, pl] of [...this.players]) if (live.get(id) !== pl.assetId) this.disposePlayer(id);
+    await this.ensurePlayers(true);
     if (!this.playing) this.syncPaused();
     this.render();
+  }
+
+  /** Players exist only for clips near the playhead (keeps memory and undo fast on long timelines). */
+  private static readonly AHEAD = 8;
+  private static readonly KEEP = 15;
+  private pending = new Set<string>();
+  private lastEnsure = 0;
+  private async ensurePlayers(force = false) {
+    const p = this.project;
+    if (!p) return;
+    const now = performance.now();
+    if (!force && now - this.lastEnsure < 250) return;
+    this.lastEnsure = now;
+    const t = this.time;
+    const want: (VideoClip | AudioClip)[] = [];
+    const keep = new Set<string>();
+    for (const tr of p.tracks) for (const c of tr.clips) {
+      if (c.type !== 'video' && c.type !== 'audio') continue;
+      const a = c.start, b = c.start + (c.out - c.in) / c.speed;
+      if (a < t + PreviewEngine.KEEP && b > t - PreviewEngine.KEEP) keep.add(c.id);
+      if (a < t + PreviewEngine.AHEAD && b > t - 1) want.push(c);
+    }
+    for (const id of [...this.players.keys()]) if (!keep.has(id)) this.disposePlayer(id);
+    const jobs: Promise<void>[] = [];
+    for (const c of want) {
+      if (this.players.has(c.id) || this.pending.has(c.id)) continue;
+      this.pending.add(c.id);
+      jobs.push(this.createPlayer(c).finally(() => this.pending.delete(c.id)));
+    }
+    if (jobs.length) {
+      await Promise.all(jobs);
+      if (this.playing) this.syncPlaying(true); else this.syncPaused();
+      this.render();
+    }
   }
 
   private fonts = new Set<string>();
@@ -134,7 +163,9 @@ export class PreviewEngine {
 
   private async createPlayer(c: VideoClip | AudioClip) {
     const url = await this.urlFor(c.assetId);
-    if (!url) return;
+    if (!url || this.players.has(c.id)) return;
+    // the clip may have been removed while the URL was being prepared
+    if (!this.project?.tracks.some((t) => t.clips.some((x) => x.id === c.id))) return;
     const el = c.type === 'video' ? document.createElement('video') : document.createElement('audio');
     el.preload = 'auto';
     el.crossOrigin = 'anonymous';
@@ -142,7 +173,10 @@ export class PreviewEngine {
     el.src = url;
     el.addEventListener('seeked', () => { if (!this.playing) this.render(); });
     el.addEventListener('loadeddata', () => { if (!this.playing) { this.syncPaused(); this.render(); } });
-    this.players.set(c.id, { el, gain: null, assetId: c.assetId });
+    const pl: ClipPlayer = { el, gain: null, assetId: c.assetId };
+    this.players.set(c.id, pl);
+    // created during playback (or after the first play): route it through Web Audio right away
+    if (this.audioCtx) this.ensureAudioGraph(pl);
   }
 
   private ensureAudioGraph(p: ClipPlayer) {
@@ -223,6 +257,7 @@ export class PreviewEngine {
 
   seek(t: number) {
     this.time = Math.max(0, Math.min(t, this.duration()));
+    void this.ensurePlayers(true);
     if (this.playing) { this.wallStart = performance.now(); this.timeStart = this.time; this.syncPlaying(true); }
     else this.syncPaused();
     this.render();
@@ -234,6 +269,7 @@ export class PreviewEngine {
     this.time = this.timeStart + (performance.now() - this.wallStart) / 1000;
     const d = this.duration();
     if (this.time >= d) { this.time = d; this.pause(); this.render(); return; }
+    void this.ensurePlayers();
     this.syncPlaying(false);
     this.render();
     this.emit();

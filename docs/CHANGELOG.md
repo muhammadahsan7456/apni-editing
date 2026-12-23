@@ -65,6 +65,21 @@
 - Existing: crop, transform (position, scale, rotation, flip), overlay tracks for picture-in-picture, opacity keyframes.
 - Background removal without a green screen is not available (see KNOWN_LIMITATIONS).
 
+### Phase 11 — export studio
+- **Custom aspect ratio** (any ratio from 1:4 to 4:1, e.g. 21:9) next to Project, 16:9, 9:16, 1:1, 4:5, with Fit/Fill reframing.
+- **File name** for the download, and **audio quality** (96–320 kbps).
+- Existing and re-verified: 720p/1080p/1440p/4K (each probed; unsupported sizes are disabled), 24/25/30/50/60 fps, quality presets, bitrate, codec choice (only encodable codecs enabled), progress, cancel, error recovery. Dimensions, frame rate, audio bitrate and A/V duration are checked with ffprobe in tests.
+- Export queue is not built (one export at a time uses the whole encoder); see KNOWN_LIMITATIONS.
+
+### Phase 12 — projects
+- **Templates** on New project: YouTube intro (16:9), Reel with hook (9:16), Square promo (1:1). They set the shape and add ordinary, editable text layers.
+- **Undo after reload**: the last 30 undo/redo steps are kept with each save (project data only, ~1.5 MB cap, in this browser) and restored when the editor reopens; cleared when the project is deleted.
+- Existing and re-tested: autosave + manual save, save Retry and leave warning, duplicate, rename, delete confirmation, .apni backup/restore with versioned schema and migration, storage usage display and persistent-storage request, safe cleanup of unused media.
+
+### Phase 13–14 — UI and performance checks
+- Responsive suite now also covers **1280×720** (9 viewports, Chromium touch emulation and Firefox): no horizontal overflow, controls in view, panels and dialogs usable.
+- New performance test: an **84-clip timeline** stays responsive (select all ≈ 0.1 s, delete ≈ 0.1 s, undo ≈ 0.7 s in the test browser).
+
 ## UI/UX redesign (after 1.0.0-rc.1)
 Changed — design system
 - Neutral professional greys, semantic colour tokens (app, panel, raised, line, text, accent, selection, track colours, states) and documented z-index layers in `src/styles/index.css`; solid accent buttons (no gradients or glow), 6 px radius, slim sliders.

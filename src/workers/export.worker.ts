@@ -33,6 +33,8 @@ export interface ExportRequest {
   bitrate?: number;
   videoCodec?: VideoCodecChoice;
   audioCodec?: AudioCodecChoice;
+  /** audio bitrate in bits/s (default: high quality preset) */
+  audioBitrate?: number;
   /** When the output shape differs from the project: letterbox ('fit') or crop ('fill'). */
   reframe?: 'fit' | 'fill';
 }
@@ -156,7 +158,7 @@ async function runExport(req: ExportRequest) {
     audioCodec = await getFirstEncodableAudioCodec([...wantA], { numberOfChannels: 2, sampleRate: SAMPLE_RATE });
     if (!audioCodec && req.audioCodec && req.audioCodec !== 'auto') throw new Error(`This browser can't encode ${req.audioCodec.toUpperCase()} audio. Choose "Auto".`);
     if (audioCodec) {
-      audioSource = new AudioSampleSource({ codec: audioCodec as 'aac' | 'opus', bitrate: QUALITY_HIGH });
+      audioSource = new AudioSampleSource({ codec: audioCodec as 'aac' | 'opus', bitrate: req.audioBitrate && req.audioBitrate > 0 ? req.audioBitrate : QUALITY_HIGH });
       output.addAudioTrack(audioSource);
     }
   }

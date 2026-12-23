@@ -27,7 +27,7 @@ React 19 + TypeScript + Vite 7 + Tailwind v4 · Zustand stores (`editorStore` wi
 | Text: fonts + font upload, weight, letter/line spacing, outline, shadow, box, animation, title + lower-third presets; stickers; shapes | ✅ | Phase 9 |
 | Crop, transform, PiP via overlay tracks, masks (rect/ellipse, feather, invert), chroma key | ✅ | Phase 10 |
 | Export: 720p–4K, 16:9/9:16/1:1/4:5 fit/fill, fps, quality, bitrate, codec probe, cancel | ✅ | custom aspect, filename field, queue ⛔ (Phase 11); AAC only where encoder exists (Linux Chromium: Opus) |
-| Projects: autosave, rename, duplicate, delete confirm, .apni backup/restore, storage meter | ✅ | undo persistence, crash recovery screen, templates, clear unused media UI 🟡 (Phase 12) |
+| Projects: autosave, manual save, retry + leave warning, rename, duplicate, delete confirm, .apni backup/restore + migration, storage meter, unused-media cleanup, templates, undo after reload | ✅ | Phase 12 |
 | Responsive (8 viewports) | ✅ | add 1280×720 (Phase 13) |
 | Performance | ✅ baseline | proxy editing / preview quality ⛔ (Phase 14) |
 

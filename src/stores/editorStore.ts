@@ -16,6 +16,8 @@ interface EditorState {
   pxPerSec: number;
   saveStatus: SaveStatus;
   load: (p: Project) => void;
+  /** Put back undo/redo steps saved before a reload (keeps the current present). */
+  restoreHistory: (past: Project[], future: Project[]) => void;
   /** Apply a change. commit=false updates without an undo step (live dragging). */
   apply: (fn: (p: Project) => Project, commit?: boolean) => void;
   /** Turn the current state into one undo step relative to `before` (end of a drag). */
@@ -42,6 +44,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   pxPerSec: 60,
   saveStatus: 'saved',
   load: (p) => set({ history: createHistory(p), selectedClipId: null, selectedIds: [], saveStatus: 'saved' }),
+  restoreHistory: (past, future) => { const h = get().history; if (h) set({ history: { past, present: h.present, future } }); },
   apply: (fn, commit = true) => {
     const h = get().history;
     if (!h) return;

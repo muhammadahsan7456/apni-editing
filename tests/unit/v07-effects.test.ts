@@ -68,3 +68,17 @@ describe('chroma key', () => {
     expect(c[1] - c[0]).toBeLessThan(0.45); // was 0.6 before spill removal
   });
 });
+
+import { clampRatio, presetSize } from '../../src/services/exporter';
+import { newProject as np } from '../../src/services/projects';
+describe('export studio sizes', () => {
+  it('custom ratios are clamped and produce even sizes on the preset short side', () => {
+    expect(clampRatio({ w: 21, h: 9 })).toEqual({ w: 21, h: 9 });
+    expect(clampRatio({ w: 10, h: 1 })).toEqual({ w: 4, h: 1 });
+    expect(clampRatio({ w: 0, h: 0 })).toEqual({ w: 1, h: 1 });
+    const p = np('t');
+    expect(presetSize(p, '1080p', 'custom', { w: 21, h: 9 })).toEqual({ width: 2520, height: 1080 });
+    expect(presetSize(p, '720p', 'custom', { w: 4, h: 5 })).toEqual({ width: 720, height: 900 });
+    expect(presetSize(p, '1080p', '9:16')).toEqual({ width: 1080, height: 1920 });
+  });
+});
