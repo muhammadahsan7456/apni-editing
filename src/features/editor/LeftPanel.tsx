@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
-import { Film, Music2, Upload, Plus, Trash2, Loader2, Sparkles, Image as ImageIcon, AudioWaveform, ScanLine } from 'lucide-react';
-import type { MediaAsset, VideoClip, FilterPreset, TextClip, VisualClip, AudioClip } from '../../types/project';
+import { Film, Music2, Upload, Plus, Trash2, Loader2, Sparkles, Image as ImageIcon, AudioWaveform, ScanLine, Search, Eye, EyeOff, X, RotateCcw } from 'lucide-react';
+import type { MediaAsset, VideoClip, FilterPreset, TextClip, VisualClip, AudioClip, EffectKey, Adjustments } from '../../types/project';
 import { useEditor, useProject } from '../../stores/editorStore';
 import { findClip, placeAsset, removeAsset, removeSourceRanges, setSpeed, splitAtTimes, updateClip } from '../../engine/timeline';
 import { analyse } from '../../services/analysis';
@@ -15,6 +15,7 @@ import { toast } from '../../components/ui/toastStore';
 import { ConfirmDialog } from '../../components/ui/Dialog';
 import { ComingSoonBadge } from '../../components/ui/ComingSoon';
 import { useEngine } from './context';
+import { useLive } from './useLive';
 import { addText } from './actions';
 import { useImport } from '../media/useImport';
 import { SubtitlesPanel } from '../subtitles/SubtitlesPanel';
@@ -238,13 +239,85 @@ function EffectsTab() {
           </div>
         </div>
       )}
-      {visual && (
-        <div>
-          <p className="label">Blur</p>
-          <div className="grid grid-cols-4 gap-1.5">{[0, 2, 6, 12].map((b) => <button key={b} className={btn(visual.adjustments.blur === b)} aria-pressed={visual.adjustments.blur === b} onClick={() => apply((p) => updateClip<VisualClip>(p, clip.id, { adjustments: { ...visual.adjustments, blur: b } }))}>{b === 0 ? 'Off' : `${b}px`}</button>)}</div>
-        </div>
-      )}
+      {visual && <EffectsStudio clip={visual} />}
     </div>
+  );
+}
+
+/** Every effect the stack offers, each backed by one Adjustments field. */
+const EFFECTS: { key: EffectKey; label: string; group: string; min: number; max: number; step: number; add: number; unit?: string; keywords: string }[] = [
+  { key: 'blur', label: 'Blur', group: 'Blur & detail', min: 0, max: 20, step: 0.5, add: 4, unit: 'px', keywords: 'soft gaussian defocus' },
+  { key: 'sharpen', label: 'Sharpen', group: 'Blur & detail', min: 0, max: 100, step: 1, add: 40, keywords: 'detail crisp unsharp' },
+  { key: 'glow', label: 'Glow', group: 'Light', min: 0, max: 100, step: 1, add: 50, keywords: 'bloom dreamy soft light' },
+  { key: 'vignette', label: 'Vignette', group: 'Light', min: 0, max: 100, step: 1, add: 40, keywords: 'dark edges corners' },
+  { key: 'brightness', label: 'Brightness', group: 'Light', min: -100, max: 100, step: 1, add: 20, keywords: 'light bright' },
+  { key: 'exposure', label: 'Exposure', group: 'Light', min: -100, max: 100, step: 1, add: 15, keywords: 'light stops' },
+  { key: 'contrast', label: 'Contrast', group: 'Color', min: -100, max: 100, step: 1, add: 20, keywords: 'punch' },
+  { key: 'saturation', label: 'Saturation', group: 'Color', min: -100, max: 100, step: 1, add: 30, keywords: 'color vivid' },
+  { key: 'hue', label: 'Hue shift', group: 'Color', min: -180, max: 180, step: 1, add: 30, unit: '°', keywords: 'hue rotate tint color shift' },
+  { key: 'grayscale', label: 'Grayscale', group: 'Stylize', min: 0, max: 100, step: 1, add: 100, unit: '%', keywords: 'black white mono bw' },
+  { key: 'sepia', label: 'Sepia', group: 'Stylize', min: 0, max: 100, step: 1, add: 80, unit: '%', keywords: 'old vintage brown' },
+];
+
+function EffectsStudio({ clip }: { clip: VisualClip }) {
+  const [q, setQ] = useState('');
+  const { live, commit } = useLive();
+  const apply = useEditor((s) => s.apply);
+  const a = clip.adjustments;
+  const off = a.disabled ?? [];
+  const setAdj = (patch: Partial<Adjustments>, commitNow = true) => {
+    const fn = (p: Parameters<typeof updateClip>[0]) => updateClip<VisualClip>(p, clip.id, { adjustments: { ...clip.adjustments, ...patch } });
+    if (commitNow) apply(fn); else live(fn);
+  };
+  const active = EFFECTS.filter((e) => (a[e.key] ?? 0) !== 0);
+  const needle = q.trim().toLowerCase();
+  const found = EFFECTS.filter((e) => !active.includes(e) && (!needle || `${e.label} ${e.group} ${e.keywords}`.toLowerCase().includes(needle)));
+  return (
+    <>
+      <section aria-label="Effects on this clip">
+        <div className="mb-1.5 flex items-center justify-between">
+          <p className="label mb-0">Effects on this clip</p>
+          {active.length > 0 && <button className="text-[11px] text-ink-400 hover:text-white" onClick={() => setAdj(Object.fromEntries([...EFFECTS.map((e) => [e.key, 0]), ['disabled', []]]) as Partial<Adjustments>)}><RotateCcw size={11} className="mr-1 inline" />Reset all</button>}
+        </div>
+        {!active.length && <p className="rounded-md bg-ink-850 p-2 text-[11px] text-ink-400">No effects yet. Add one below.</p>}
+        <ul className="space-y-2">
+          {active.map((e) => {
+            const disabled = off.includes(e.key);
+            return (
+              <li key={e.key} className={`rounded-md border border-ink-800 bg-ink-900 p-2 ${disabled ? 'opacity-55' : ''}`}>
+                <div className="flex items-center gap-1">
+                  <span className="flex-1 text-xs font-medium text-ink-100">{e.label}</span>
+                  <button className="btn-icon h-7 w-7" aria-label={`${disabled ? 'Enable' : 'Disable'} ${e.label}`} aria-pressed={!disabled} title={disabled ? 'Enable' : 'Disable'}
+                    onClick={() => setAdj({ disabled: disabled ? off.filter((k) => k !== e.key) : [...off, e.key] })}>{disabled ? <EyeOff size={13} /> : <Eye size={13} />}</button>
+                  <button className="btn-icon h-7 w-7" aria-label={`Remove ${e.label}`} title="Remove" onClick={() => setAdj({ [e.key]: 0, disabled: off.filter((k) => k !== e.key) } as Partial<Adjustments>)}><X size={13} /></button>
+                </div>
+                <Slider label={`${e.label} amount`} value={a[e.key] ?? 0} min={e.min} max={e.max} step={e.step} resetTo={e.add}
+                  format={(v) => `${e.step < 1 ? v.toFixed(1) : Math.round(v)}${e.unit ?? ''}`}
+                  onChange={(v) => setAdj({ [e.key]: v } as Partial<Adjustments>, false)} onCommit={commit} />
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      <section aria-label="Add an effect">
+        <p className="label">Add an effect</p>
+        <label className="relative block">
+          <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-500" />
+          <input type="search" className="field w-full pl-8" placeholder="Search effects" aria-label="Search effects" value={q} onChange={(e) => setQ(e.target.value)} />
+        </label>
+        <ul className="mt-2 grid grid-cols-2 gap-1.5">
+          {found.map((e) => (
+            <li key={e.key}>
+              <button className="chip h-auto w-full flex-col items-start px-2 py-1.5 text-left" aria-label={`Add ${e.label}`} onClick={() => setAdj({ [e.key]: e.add, disabled: off.filter((k) => k !== e.key) } as Partial<Adjustments>)}>
+                <span className="text-xs text-ink-100">{e.label}</span><span className="text-[10px] text-ink-500">{e.group}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {!found.length && <p className="mt-2 text-[11px] text-ink-500">{needle ? `No effect matches “${q}”.` : 'Every effect is already on this clip.'}</p>}
+        <p className="mt-2 text-[10px] text-ink-500">Effects render in a fixed order (light and colour, then blur, glow, grading). Keyframe Brightness, Contrast, Saturation and Blur in the Animate tab.</p>
+      </section>
+    </>
   );
 }
 

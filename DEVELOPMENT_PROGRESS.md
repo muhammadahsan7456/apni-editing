@@ -16,7 +16,8 @@ Latest verified commit: see `git log -1` (updated per milestone below)
 | 1.0.0 final | Blocked on manual Windows Chrome/Edge check | see docs/RELEASE_CHECKLIST.md |
 | Mission Phase 0–1: audit, caching, security headers, error recovery (2026-12-23) | Completed, live | 8c2749a; live suite 124/124 |
 | Mission Phase 2: ripple editing, clip groups, track menu/rename, edit points (2026-12-23) | Completed, live | bd7a65c; live v07-timeline + routes pass (Chromium, Firefox) |
-| Mission Phase 3: bezier eases, effect keyframes, speed ramp (2026-12-23) | Completed and tested on dev | see CHANGELOG |
+| Mission Phase 3: bezier eases, effect keyframes, speed ramp (2026-12-23) | Completed, live | 3ffde10 |
+| Mission Phase 4: effects studio, glow/grayscale/sepia/hue, blur transition (2026-12-23) | Completed and tested on dev | see CHANGELOG |
 | UI/UX redesign (M1 audit → M7 QA, 2026-12-23) | Completed and tested | docs/UI_AUDIT.md; responsive suite at 8 viewports (Chromium mobile emulation + Firefox); see QA_REPORT |
 
 ## Already done before this roadmap (0.2.0)

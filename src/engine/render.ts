@@ -45,6 +45,9 @@ export function buildFilter(a: Adjustments): string {
   if (a.contrast) parts.push(`contrast(${Math.max(0, 1 + a.contrast / 100).toFixed(3)})`);
   if (a.saturation) parts.push(`saturate(${Math.max(0, 1 + a.saturation / 100).toFixed(3)})`);
   if (a.blur > 0) parts.push(`blur(${a.blur.toFixed(1)}px)`);
+  if (a.grayscale > 0) parts.push(`grayscale(${Math.min(100, a.grayscale).toFixed(0)}%)`);
+  if (a.sepia > 0) parts.push(`sepia(${Math.min(100, a.sepia).toFixed(0)}%)`);
+  if (a.hue) parts.push(`hue-rotate(${a.hue.toFixed(0)}deg)`);
   const preset = PRESET_FILTERS[a.filter] ?? '';
   if (preset) parts.push(preset);
   return parts.length ? parts.join(' ') : 'none';
@@ -104,13 +107,23 @@ export function drawVisualClip(ctx: Ctx2D, W: number, H: number, clip: VisualCli
   ctx.translate(W / 2 + vs.x * k + fx.dx * W, H / 2 + vs.y * k + fx.dy * H);
   ctx.rotate(((rotation + vs.angle) * Math.PI) / 180);
   if (flipH) ctx.scale(-1, 1);
-  const adj = animatedAdjustments(clip, local);
+  const base = animatedAdjustments(clip, local);
+  const adj = fx.blur > 0 ? { ...base, blur: base.blur + fx.blur * (H / 1080) } : base;
   ctx.filter = buildFilter(adj);
   const graded = opts.color && needsGrading(adj)
     ? opts.color.process(src.image as TexImageSource, src.width, src.height, sx, sy, sw, sh, Math.min(dw, sw * 2), Math.min(dh, sh * 2), adj)
     : null;
   if (graded) ctx.drawImage(graded, 0, 0, graded.width, graded.height, -dw / 2, -dh / 2, dw, dh);
   else ctx.drawImage(src.image, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
+  if (adj.glow > 0) {
+    // glow: a blurred, brightened copy added on top with "screen" (radius scales with output size)
+    const r = (6 + adj.glow * 0.18) * (H / 1080);
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = alpha * Math.min(1, adj.glow / 100) * 0.85;
+    ctx.filter = `${buildFilter({ ...adj, blur: 0 })} blur(${r.toFixed(1)}px) brightness(1.15)`.replace(/^none /, '');
+    if (graded) ctx.drawImage(graded, 0, 0, graded.width, graded.height, -dw / 2, -dh / 2, dw, dh);
+    else ctx.drawImage(src.image, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
+  }
   ctx.restore();
 }
 

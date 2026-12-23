@@ -20,6 +20,13 @@
 - **Speed ramp** (Edit → Speed → Speed ramp…): turns a clip into 3–10 grouped segments whose speeds step from one value to another along a linear or smooth curve; later clips shift so nothing overlaps; undo restores the original clip. Works for video and audio clips with the existing pitch-preserving speed engine.
 - Reverse playback is not added yet: see docs/KNOWN_LIMITATIONS.md.
 
+### Phase 4 — effects studio
+- **Effects panel** (Effects tool) with **search** (by name or keyword, e.g. "black white"), an **effects stack** for the selected clip with per-effect **enable/disable**, amount slider (type a value; double-click resets), **remove** and **reset all**.
+- New effects: **Glow** (soft bloom, scales with output size), **Grayscale**, **Sepia**, **Hue shift**; plus Blur, Sharpen, Vignette, Brightness, Exposure, Contrast, Saturation in the same stack. Disabled effects keep their settings and are skipped in preview and export.
+- **Blur transition** (in and out) next to Fade, Dissolve, Slides, Wipe and Zoom.
+- Looks (filters), copy/paste grade and saved looks from v0.5 still apply. Effect order is fixed (light/colour → blur → glow → GPU grading) and documented.
+- Older projects open with the new fields at 0 (covered by a migration unit test).
+
 ## UI/UX redesign (after 1.0.0-rc.1)
 Changed — design system
 - Neutral professional greys, semantic colour tokens (app, panel, raised, line, text, accent, selection, track colours, states) and documented z-index layers in `src/styles/index.css`; solid accent buttons (no gradients or glow), 6 px radius, slim sliders.

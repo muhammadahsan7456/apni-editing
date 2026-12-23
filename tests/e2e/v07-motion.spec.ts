@@ -38,8 +38,8 @@ test('brightness keyframes with a bezier ease animate the preview and the export
   await seek(page, 0);
   const dark = (await previewMean(page)).luma;
   await seek(page, 3);
-  const bright = (await previewMean(page)).luma;
-  expect(bright).toBeGreaterThan(dark * 2);
+  // the preview redraws once the video element has seeked (slower in Firefox)
+  await expect.poll(async () => (await previewMean(page)).luma, { timeout: 8000 }).toBeGreaterThan(dark * 2);
 
   if (!hasFfmpeg()) return;
   const out = await exportVideo(page, info, 'brightness-keys.mp4');

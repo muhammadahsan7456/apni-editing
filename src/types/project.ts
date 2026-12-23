@@ -46,7 +46,17 @@ export interface Adjustments {
   lutIntensity: number; // 0..1
   vignette: number; // 0..100
   sharpen: number; // 0..100 (unsharp mask, GPU/CPU pass)
+  // --- creative effects (v1.1, optional in older projects; migration fills 0) ---
+  glow: number; // 0..100 soft bloom of bright areas
+  grayscale: number; // 0..100 %
+  sepia: number; // 0..100 %
+  hue: number; // -180..180 degrees
+  /** Effects switched off without losing their settings (effects stack enable/disable). */
+  disabled?: EffectKey[];
 }
+
+/** Effects in the effects stack, each backed by one Adjustments field. */
+export type EffectKey = 'blur' | 'sharpen' | 'brightness' | 'contrast' | 'saturation' | 'exposure' | 'vignette' | 'glow' | 'grayscale' | 'sepia' | 'hue';
 
 export type FilterPreset = 'none' | 'mono' | 'sepia' | 'warm' | 'cool' | 'vivid' | 'fade' | 'noir' | 'golden' | 'teal-orange' | 'vintage';
 
@@ -78,7 +88,7 @@ export type AnimProp = 'x' | 'y' | 'scale' | 'angle' | 'opacity' | 'brightness' 
 export type EffectAnimProp = 'brightness' | 'contrast' | 'saturation' | 'blur';
 export type Keyframes = Partial<Record<AnimProp, Keyframe[]>>;
 
-export type TransitionType = 'fade' | 'dissolve' | 'slide-left' | 'slide-right' | 'slide-up' | 'slide-down' | 'wipe' | 'zoom';
+export type TransitionType = 'fade' | 'dissolve' | 'slide-left' | 'slide-right' | 'slide-up' | 'slide-down' | 'wipe' | 'zoom' | 'blur';
 export interface Transition { type: TransitionType; duration: number }
 
 interface VisualProps {

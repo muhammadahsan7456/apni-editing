@@ -18,8 +18,8 @@ React 19 + TypeScript + Vite 7 + Tailwind v4 · Zustand stores (`editorStore` wi
 | Timeline: ripple editing, track rename + track menu, clip groups, edit-point navigation, frame-accurate drops | ✅ | Phase 2 (fit-to-project, zoom, snapping toggle and frame stepping already existed) |
 | Keyframes x/y/scale/angle/opacity + brightness/contrast/saturation/blur, 7 eases incl. bezier; volume automation | ✅ | Phase 3 |
 | Speed 0.25–4× + pitch preserve, speed ramps | ✅ | reverse 🧪 (see KNOWN_LIMITATIONS) |
-| Transitions fade/dissolve/slide×4/wipe/zoom | ✅ | blur transition ⛔ |
-| Effects: brightness, contrast, saturation, exposure, blur, sharpen, vignette, filters/looks, copy/paste grade | ✅ | glow, effect stack ordering, enable/disable per effect, search ⛔ (Phase 4) |
+| Transitions fade/dissolve/slide×4/wipe/zoom/blur | ✅ | blur added in Phase 4 |
+| Effects studio: searchable stack with enable/disable/remove/reset; blur, sharpen, glow, vignette, brightness, exposure, contrast, saturation, hue, grayscale, sepia; looks | ✅ | Phase 4; user-reorderable stack not offered (fixed render order) |
 | Colour: temp, tint, highlights, shadows, RGB gains, curves, LUT .cube | ✅ | whites/blacks, vibrance, HSL, wheels, before/after ⛔ (Phase 5) |
 | Audio: waveform, volume, fades, automation, mute/solo | ✅ | EQ, ducking, noise reduction, extract/replace audio ⛔ (Phase 6) |
 | Subtitles: consent, local Whisper, edit, shift, styles, SRT in/out, burn-in | ✅ | fonts list, word highlight/karaoke (needs word timestamps), multiple subtitle tracks, offline/interrupted download UX 🟡 (Phase 7) |

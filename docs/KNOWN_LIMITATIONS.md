@@ -7,6 +7,10 @@ Honest list of what Apni Editing does not do (yet), and why. Updated as the miss
 - **Speed ramps are stepped**, not continuous: a ramp is 3–10 segments, each with its own constant speed. With 6–10 steps the change looks smooth for most footage.
 - Speed is limited to 0.25×–4×.
 
+## Effects
+- The effects stack renders in a fixed order (light and colour adjustments, blur, glow, then GPU grading such as temperature, curves and LUTs); effects cannot be dragged into a custom order.
+- Blur radius is in project pixels, so a small preview shows the same relative softness as the export only approximately.
+
 ## Browsers
 - Export needs WebCodecs (Chrome/Edge 94+, Firefox 130+ desktop). Safari is not tested.
 - Linux Chromium/Firefox encode audio as Opus; AAC is used only where the browser provides an AAC encoder (Windows/macOS Chrome/Edge usually do). Not yet verified on Windows.

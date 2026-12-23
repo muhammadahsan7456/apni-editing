@@ -112,15 +112,26 @@ export function visualState(clip: VisualClip, local: number) {
 /** Clip adjustments with keyframed effect properties resolved at local time t. */
 export function animatedAdjustments(clip: VisualClip, local: number): Adjustments {
   const k = clip.keyframes;
-  if (!k || !EFFECT_PROPS.some((p) => k[p]?.length)) return clip.adjustments;
-  const a = clip.adjustments;
+  const off = clip.adjustments.disabled;
+  if ((!k || !EFFECT_PROPS.some((p) => k[p]?.length)) && !off?.length) return clip.adjustments;
+  const a = off?.length ? withoutDisabled(clip.adjustments) : clip.adjustments;
+  if (!k || !EFFECT_PROPS.some((p) => k[p]?.length)) return a;
+  const isOff = (p: EffectAnimProp) => !!off?.includes(p);
   return {
     ...a,
-    brightness: valueAt(k.brightness, local, a.brightness),
-    contrast: valueAt(k.contrast, local, a.contrast),
-    saturation: valueAt(k.saturation, local, a.saturation),
-    blur: Math.max(0, valueAt(k.blur, local, a.blur)),
+    brightness: isOff('brightness') ? 0 : valueAt(k.brightness, local, a.brightness),
+    contrast: isOff('contrast') ? 0 : valueAt(k.contrast, local, a.contrast),
+    saturation: isOff('saturation') ? 0 : valueAt(k.saturation, local, a.saturation),
+    blur: isOff('blur') ? 0 : Math.max(0, valueAt(k.blur, local, a.blur)),
   };
+}
+
+/** Adjustments with every switched-off effect set to its neutral value. */
+export function withoutDisabled(a: Adjustments): Adjustments {
+  if (!a.disabled?.length) return a;
+  const out = { ...a };
+  for (const key of a.disabled) out[key] = 0;
+  return out;
 }
 
 export function textState(clip: TextClip, local: number) {
@@ -139,13 +150,15 @@ export interface TransitionFx {
   dx: number; // fraction of output width
   dy: number; // fraction of output height
   scale: number;
+  /** extra blur in px at 1080p reference (blur transition) */
+  blur: number;
   /** visible part for wipes: [from, to] as fractions of output width, or null for full frame */
   wipe: [number, number] | null;
 }
 
 /** Effect of the clip's in/out transitions at local time t for a clip of length `duration`. */
 export function transitionFx(tIn: Transition | null, tOut: Transition | null, local: number, duration: number): TransitionFx {
-  const fx: TransitionFx = { alpha: 1, dx: 0, dy: 0, scale: 1, wipe: null };
+  const fx: TransitionFx = { alpha: 1, dx: 0, dy: 0, scale: 1, blur: 0, wipe: null };
   const apply = (tr: Transition, p: number, entering: boolean) => {
     const q = ease('ease-in-out', p); // 0 = hidden, 1 = fully shown
     const dir = entering ? 1 : -1;
@@ -158,6 +171,7 @@ export function transitionFx(tIn: Transition | null, tOut: Transition | null, lo
       case 'slide-down': fx.dy -= dir * (1 - q); break;
       case 'wipe': fx.wipe = entering ? [0, q] : [1 - q, 1]; break;
       case 'zoom': fx.scale *= 0.6 + 0.4 * q; fx.alpha *= q; break;
+      case 'blur': fx.blur = Math.max(fx.blur, (1 - q) * 24); fx.alpha *= 0.35 + 0.65 * q; break;
     }
   };
   if (tIn && tIn.duration > 0 && local < tIn.duration) apply(tIn, local / tIn.duration, true);

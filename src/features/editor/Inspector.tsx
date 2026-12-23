@@ -12,25 +12,12 @@ import { Slider } from '../../components/ui/Slider';
 import { Tabs } from '../../components/ui/Tabs';
 import { sanitizeText, formatTime } from '../../utils/format';
 import { usePlayback, useEngine } from './context';
+import { useLive } from './useLive';
 import { CurveEditor } from './CurveEditor';
 import { importLutFile } from '../media/importMedia';
 import { toast } from '../../components/ui/toastStore';
 
 /** Live edits (slider drags) update without undo steps; releasing creates ONE undo step. */
-function useLive() {
-  const before = useRef<Project | null>(null);
-  const live = (fn: (p: Project) => Project) => {
-    const st = useEditor.getState();
-    if (!before.current) before.current = st.history!.present;
-    st.apply(fn, false);
-  };
-  const commit = () => {
-    if (before.current) useEditor.getState().commitFrom(before.current);
-    before.current = null;
-  };
-  return { live, commit };
-}
-
 export function Inspector() {
   const project = useProject();
   const id = useEditor((s) => s.selectedClipId);
@@ -263,7 +250,7 @@ const EASES: Ease[] = ['linear', 'ease-in', 'ease-out', 'ease-in-out', 'smooth',
 const EASE_LABEL: Record<Ease, string> = { linear: 'Linear', 'ease-in': 'Ease in', 'ease-out': 'Ease out', 'ease-in-out': 'Ease in-out', smooth: 'Smooth (bezier)', snappy: 'Snappy (bezier)', overshoot: 'Overshoot (bezier)' };
 const TRANSITIONS: { id: TransitionType; label: string }[] = [
   { id: 'fade', label: 'Fade' }, { id: 'dissolve', label: 'Dissolve' }, { id: 'slide-left', label: 'Slide ←' }, { id: 'slide-right', label: 'Slide →' },
-  { id: 'slide-up', label: 'Slide ↑' }, { id: 'slide-down', label: 'Slide ↓' }, { id: 'wipe', label: 'Wipe' }, { id: 'zoom', label: 'Zoom' },
+  { id: 'slide-up', label: 'Slide ↑' }, { id: 'slide-down', label: 'Slide ↓' }, { id: 'wipe', label: 'Wipe' }, { id: 'zoom', label: 'Zoom' }, { id: 'blur', label: 'Blur' },
 ];
 
 interface PropSpec { prop: AnimProp; label: string; min: number; max: number; step: number; base: number; fmt: (v: number) => string }
