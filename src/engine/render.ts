@@ -8,6 +8,8 @@ import { clipDuration, defaultAdjustments, isActiveAt } from './timeline';
 import { animatedAdjustments, textState, transitionFx, visualState, type TransitionFx } from './animation';
 import { needsGrading, type ColorProcessor } from './color';
 import { wordTimings } from './subtitles';
+import { drawMasked, maskActive } from './mask';
+import { chromaActive } from './chroma';
 
 export type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -112,21 +114,30 @@ export function drawVisualClip(ctx: Ctx2D, W: number, H: number, clip: VisualCli
   if (flipH) ctx.scale(-1, 1);
   const base = opts.original ? ORIGINAL : animatedAdjustments(clip, local);
   const adj = fx.blur > 0 ? { ...base, blur: base.blur + fx.blur * (H / 1080) } : base;
-  ctx.filter = buildFilter(adj);
-  const graded = opts.color && needsGrading(adj)
-    ? opts.color.process(src.image as TexImageSource, src.width, src.height, sx, sy, sw, sh, Math.min(dw, sw * 2), Math.min(dh, sh * 2), adj)
+  const chroma = !opts.original && chromaActive(clip.chroma) ? clip.chroma : null;
+  const graded = opts.color && (needsGrading(adj) || chroma)
+    ? opts.color.process(src.image as TexImageSource, src.width, src.height, sx, sy, sw, sh, Math.min(dw, sw * 2), Math.min(dh, sh * 2), adj, chroma)
     : null;
-  if (graded) ctx.drawImage(graded, 0, 0, graded.width, graded.height, -dw / 2, -dh / 2, dw, dh);
-  else ctx.drawImage(src.image, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
-  if (adj.glow > 0) {
-    // glow: a blurred, brightened copy added on top with "screen" (radius scales with output size)
-    const r = (6 + adj.glow * 0.18) * (H / 1080);
-    ctx.globalCompositeOperation = 'screen';
-    ctx.globalAlpha = alpha * Math.min(1, adj.glow / 100) * 0.85;
-    ctx.filter = `${buildFilter({ ...adj, blur: 0 })} blur(${r.toFixed(1)}px) brightness(1.15)`.replace(/^none /, '');
-    if (graded) ctx.drawImage(graded, 0, 0, graded.width, graded.height, -dw / 2, -dh / 2, dw, dh);
-    else ctx.drawImage(src.image, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
-  }
+  // paint the (graded) picture into a dw×dh box whose top-left is (x, y)
+  const paint = (c: Ctx2D, x: number, y: number) => {
+    c.filter = buildFilter(adj);
+    if (graded) c.drawImage(graded, 0, 0, graded.width, graded.height, x, y, dw, dh);
+    else c.drawImage(src.image, sx, sy, sw, sh, x, y, dw, dh);
+    if (adj.glow > 0) {
+      // glow: a blurred, brightened copy added on top with "screen" (radius scales with output size)
+      const r = (6 + adj.glow * 0.18) * (H / 1080);
+      const op = c.globalCompositeOperation, ga = c.globalAlpha;
+      c.globalCompositeOperation = 'screen';
+      c.globalAlpha = ga * Math.min(1, adj.glow / 100) * 0.85;
+      c.filter = `${buildFilter({ ...adj, blur: 0 })} blur(${r.toFixed(1)}px) brightness(1.15)`.replace(/^none /, '');
+      if (graded) c.drawImage(graded, 0, 0, graded.width, graded.height, x, y, dw, dh);
+      else c.drawImage(src.image, sx, sy, sw, sh, x, y, dw, dh);
+      c.globalCompositeOperation = op; c.globalAlpha = ga;
+    }
+    c.filter = 'none';
+  };
+  if (!opts.original && maskActive(clip.mask)) { ctx.filter = 'none'; drawMasked(ctx, dw, dh, clip.mask, (c) => paint(c, 0, 0)); }
+  else paint(ctx, -dw / 2, -dh / 2);
   ctx.restore();
 }
 
@@ -159,6 +170,25 @@ export function fontString(clip: TextClip, size: number) {
   return `${clip.italic ? 'italic ' : ''}${weight} ${size}px ${JSON.stringify(clip.fontFamily)}, system-ui, sans-serif`;
 }
 
+/** Width of a line with extra letter spacing `sp` (px). */
+function lineWidth(ctx: Ctx2D, s: string, sp: number) {
+  return ctx.measureText(s).width + (sp && s.length > 1 ? sp * (s.length - 1) : 0);
+}
+
+/** Draw (fill or stroke) a line honouring alignment and letter spacing. */
+function drawLine(ctx: Ctx2D, s: string, y: number, sp: number, align: TextClip['align'], mode: 'fill' | 'stroke') {
+  if (!sp) { if (mode === 'fill') ctx.fillText(s, 0, y); else ctx.strokeText(s, 0, y); return; }
+  const w = lineWidth(ctx, s, sp);
+  let x = align === 'center' ? -w / 2 : align === 'right' ? -w : 0;
+  const prev = ctx.textAlign;
+  ctx.textAlign = 'left';
+  for (const ch of s) {
+    if (mode === 'fill') ctx.fillText(ch, x, y); else ctx.strokeText(ch, x, y);
+    x += ctx.measureText(ch).width + sp;
+  }
+  ctx.textAlign = prev;
+}
+
 export function drawTextClip(ctx: Ctx2D, W: number, H: number, clip: TextClip, t: number) {
   const st = textAnimationState(clip, t);
   const local = t - clip.start;
@@ -168,6 +198,7 @@ export function drawTextClip(ctx: Ctx2D, W: number, H: number, clip: TextClip, t
   if (alpha <= 0.001) return;
   const unit = Math.min(W, H) / 1080;
   const size = clip.fontSize * unit;
+  const sp = (clip.letterSpacing ?? 0) * unit;
   const lines = clip.text.slice(0, st.chars).split('\n');
   ctx.save();
   applyWipe(ctx, W, H, fx);
@@ -175,14 +206,14 @@ export function drawTextClip(ctx: Ctx2D, W: number, H: number, clip: TextClip, t
   ctx.font = fontString(clip, size);
   ctx.textAlign = clip.align;
   ctx.textBaseline = 'middle';
-  const lh = size * 1.25;
+  const lh = size * (clip.lineHeight ?? 1.25);
   ctx.translate(ks.x * W + fx.dx * W, ks.y * H + st.dy * unit + fx.dy * H);
   ctx.rotate((ks.angle * Math.PI) / 180);
   const sc = st.scale * ks.scale * fx.scale;
   ctx.scale(sc, sc);
   const top = -((lines.length - 1) * lh) / 2;
   if (clip.background) {
-    const widths = lines.map((l) => ctx.measureText(l).width);
+    const widths = lines.map((l) => lineWidth(ctx, l, sp));
     const w = Math.max(...widths, 1) + size * 0.6;
     const h = lines.length * lh + size * 0.3;
     const left = clip.align === 'center' ? -w / 2 : clip.align === 'left' ? -size * 0.3 : -w + size * 0.3;
@@ -200,34 +231,39 @@ export function drawTextClip(ctx: Ctx2D, W: number, H: number, clip: TextClip, t
     ctx.miterLimit = 2;
     ctx.strokeStyle = clip.outlineColor;
     ctx.lineWidth = clip.outlineWidth * unit * 2; // half of the stroke is hidden under the fill
-    lines.forEach((l, i) => ctx.strokeText(l, 0, top + i * lh));
+    lines.forEach((l, i) => drawLine(ctx, l, top + i * lh, sp, clip.align, 'stroke'));
     ctx.restore();
     ctx.shadowColor = 'transparent';
   }
   ctx.fillStyle = clip.color;
-  lines.forEach((l, i) => ctx.fillText(l, 0, top + i * lh));
-  if (clip.highlight && st.chars >= clip.text.length) drawWordHighlight(ctx, clip, lines, top, lh, local);
+  lines.forEach((l, i) => drawLine(ctx, l, top + i * lh, sp, clip.align, 'fill'));
+  if (clip.highlight && st.chars >= clip.text.length) drawWordHighlight(ctx, clip, lines, top, lh, local, sp);
   ctx.restore();
 }
 
 /** Karaoke / current-word highlight: redraw the spoken words in the highlight colour. */
-function drawWordHighlight(ctx: Ctx2D, clip: TextClip, lines: string[], top: number, lh: number, local: number) {
+function drawWordHighlight(ctx: Ctx2D, clip: TextClip, lines: string[], top: number, lh: number, local: number, sp: number) {
   const hl = clip.highlight!;
   const words = wordTimings(clip.text, clipDuration(clip));
-  const space = ctx.measureText(' ').width;
+  const space = ctx.measureText(' ').width + sp;
   ctx.shadowColor = 'transparent';
   ctx.textAlign = 'left';
   ctx.fillStyle = hl.color;
   lines.forEach((line, li) => {
-    const lw = ctx.measureText(line).width;
+    const lw = lineWidth(ctx, line, sp);
     let x = clip.align === 'center' ? -lw / 2 : clip.align === 'right' ? -lw : 0;
     const lead = line.length - line.trimStart().length;
-    if (lead) x += ctx.measureText(line.slice(0, lead)).width;
+    if (lead) x += lineWidth(ctx, line.slice(0, lead), sp) + sp;
     for (const w of words.filter((x0) => x0.line === li)) {
-      const ww = ctx.measureText(w.word).width;
+      const ww = lineWidth(ctx, w.word, sp);
       const on = hl.mode === 'karaoke' ? local >= w.start : local >= w.start && local < w.end;
-      if (on) ctx.fillText(w.word, x, top + li * lh);
-      x += ww + space;
+      if (on) {
+        ctx.save();
+        ctx.translate(x, 0);
+        drawLine(ctx, w.word, top + li * lh, sp, 'left', 'fill');
+        ctx.restore();
+      }
+      x += ww + sp + space; // letter spacing also sits on both sides of the space
     }
   });
 }

@@ -85,6 +85,16 @@ async function runExport(req: ExportRequest) {
   const duration = projectDuration(project);
   if (duration <= 0) throw new Error('The timeline is empty. Add a clip before exporting.');
 
+  // uploaded fonts: register them in the worker so text renders exactly like the preview
+  for (const a of project.assets) {
+    if (a.kind !== 'font' || !a.fontFamily || !media[a.id]) continue;
+    try {
+      const face = new FontFace(a.fontFamily, await media[a.id].arrayBuffer());
+      await face.load();
+      (self as unknown as { fonts: FontFaceSet }).fonts.add(face);
+    } catch { /* falls back to the system font, as in the preview */ }
+  }
+
   const inputs = new Map<string, Input>();
   const inputFor = (assetId: string) => {
     let inp = inputs.get(assetId);

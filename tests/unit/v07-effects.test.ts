@@ -49,3 +49,22 @@ describe('effects stack', () => {
     expect([m.adjustments.glow, m.adjustments.grayscale, m.adjustments.sepia, m.adjustments.hue]).toEqual([0, 0, 0, 0]);
   });
 });
+
+import { chromaParams, chromaPixel } from '../../src/engine/chroma';
+describe('chroma key', () => {
+  const p = chromaParams({ color: '#00ff00', similarity: 0.4, smoothness: 0.08, spill: 0.4 });
+  it('keys out the screen colour and keeps other colours', () => {
+    expect(chromaPixel([0, 1, 0], p)).toBe(0);
+    expect(chromaPixel([0.1, 0.85, 0.15], p)).toBe(0); // slightly uneven green screen
+    expect(chromaPixel([1, 0, 0], p)).toBe(1);
+    expect(chromaPixel([0.9, 0.7, 0.6], p)).toBe(1); // skin tone
+    expect(chromaPixel([0.5, 0.5, 0.5], p)).toBe(1); // grey
+  });
+  it('spill removal pulls green out of soft edges', () => {
+    const c: [number, number, number] = [0.2, 0.8, 0.25]; // green-tinted edge pixel
+    const a = chromaPixel(c, chromaParams({ color: '#00ff00', similarity: 0.2, smoothness: 0.5, spill: 1 }));
+    expect(a).toBeGreaterThan(0);
+    expect(a).toBeLessThan(1);
+    expect(c[1] - c[0]).toBeLessThan(0.45); // was 0.6 before spill removal
+  });
+});

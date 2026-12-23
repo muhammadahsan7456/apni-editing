@@ -91,3 +91,14 @@ describe('detach audio', () => {
     expect(r.project.tracks.filter((t) => t.type === 'audio')).toHaveLength(2);
   });
 });
+
+import { normalizeGain, LOUDNESS_TARGET_DB } from '../../src/engine/timeline';
+describe('loudness normalisation', () => {
+  it('raises quiet clips, lowers loud ones, and protects the peak', () => {
+    expect(LOUDNESS_TARGET_DB).toBe(-18);
+    expect(normalizeGain(-24, -10)).toBeCloseTo(2, 1); // +6 dB → 2.0 (cap)
+    expect(normalizeGain(-12, -1.5)).toBeCloseTo(0.5, 1); // −6 dB
+    expect(normalizeGain(-21, -2)).toBeCloseTo(1.12, 2); // peak room limits +3 dB to +1 dB
+    expect(normalizeGain(-60, -50)).toBe(2);
+  });
+});

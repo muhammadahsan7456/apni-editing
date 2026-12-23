@@ -19,8 +19,11 @@ Latest verified commit: see `git log -1` (updated per milestone below)
 | Mission Phase 3: bezier eases, effect keyframes, speed ramp (2026-12-23) | Completed, live | 3ffde10 |
 | Mission Phase 4: effects studio, glow/grayscale/sepia/hue, blur transition (2026-12-23) | Completed, live | df04363; live 20/20 (Chromium, Firefox) |
 | Mission Phase 5: whites/blacks, vibrance, colour wheels, HSL, before/after (2026-12-23) | Completed, live | 9553c38; live 8/8 |
-| Mission Phase 6: EQ, clean-up filter, ducking, detach audio (2026-12-24) | Completed and tested on dev | see CHANGELOG |
-| Mission Phase 7: karaoke/word highlight, caption animation, split/merge/add cues, speaker labels (2026-12-24) | Completed and tested on dev | see CHANGELOG |
+| Mission Phase 6: EQ, clean-up filter, ducking, detach audio (2026-12-24) | Completed, live | 3da634c |
+| Mission Phase 7: karaoke/word highlight, caption animation, split/merge/add cues, speaker labels (2026-12-24) | Completed, live | 3da634c; live 12/12 |
+| Mission Phase 8: loudness normalisation, clean voice (2026-12-24) | Completed and tested on dev | see CHANGELOG |
+| Mission Phase 9: font upload, letter/line spacing, shapes (2026-12-24) | Completed and tested on dev | see CHANGELOG |
+| Mission Phase 10: masks (rect/ellipse, feather, invert), chroma key (2026-12-24) | Completed and tested on dev | see CHANGELOG |
 | UI/UX redesign (M1 audit → M7 QA, 2026-12-23) | Completed and tested | docs/UI_AUDIT.md; responsive suite at 8 viewports (Chromium mobile emulation + Firefox); see QA_REPORT |
 
 ## Already done before this roadmap (0.2.0)

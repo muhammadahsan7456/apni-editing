@@ -23,9 +23,9 @@ React 19 + TypeScript + Vite 7 + Tailwind v4 · Zustand stores (`editorStore` wi
 | Colour: temperature, tint, exposure, brightness, contrast, highlights, shadows, whites, blacks, saturation, vibrance, RGB, HSL bands, colour wheels, curves, LUT, before/after, looks | ✅ | Phase 5 |
 | Audio: waveform, volume, fades, automation, mute/solo, pitch-preserving speed, EQ, basic clean-up filter, ducking, detach/replace audio | ✅ | Phase 6 |
 | Subtitles: consent, local Whisper, edit, split/merge/add, shift, styles + presets, fonts, animation, karaoke/word highlight (estimated timing), speaker labels, SRT in/out, burn-in | ✅ | Phase 7; diarisation not feasible; one subtitle track |
-| Smart tools: silence + scene detection | ✅ | smart reframe/background removal 🧪 (Phase 8) |
-| Text: fonts, weight, outline, shadow, bg, animation; stickers | ✅ | font upload, letter/line spacing, lower-third presets, shapes ⛔ (Phase 9) |
-| Crop, transform, PiP via overlay tracks | ✅ | masks, chroma key ⛔ (Phase 10) |
+| Smart tools: silence removal, scene cuts, loudness normalisation, clean voice, export fit/fill reframing | ✅ | Phase 8; subject-tracking reframe, background removal, clip suggestions ⛔ (see KNOWN_LIMITATIONS) |
+| Text: fonts + font upload, weight, letter/line spacing, outline, shadow, box, animation, title + lower-third presets; stickers; shapes | ✅ | Phase 9 |
+| Crop, transform, PiP via overlay tracks, masks (rect/ellipse, feather, invert), chroma key | ✅ | Phase 10 |
 | Export: 720p–4K, 16:9/9:16/1:1/4:5 fit/fill, fps, quality, bitrate, codec probe, cancel | ✅ | custom aspect, filename field, queue ⛔ (Phase 11); AAC only where encoder exists (Linux Chromium: Opus) |
 | Projects: autosave, rename, duplicate, delete confirm, .apni backup/restore, storage meter | ✅ | undo persistence, crash recovery screen, templates, clear unused media UI 🟡 (Phase 12) |
 | Responsive (8 viewports) | ✅ | add 1280×720 (Phase 13) |

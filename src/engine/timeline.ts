@@ -685,3 +685,16 @@ export function detachAudio(p: Project, clipId: string): { project: Project; aud
     audioId,
   };
 }
+
+/** Target speech/music level for "Normalize loudness" (dBFS RMS of the active parts). */
+export const LOUDNESS_TARGET_DB = -18;
+
+/**
+ * Volume that brings a clip measured at `activeDb` (with sample peak `peakDb`) to the target,
+ * limited so the peak stays below -1 dBFS and within the 0..2 volume range.
+ */
+export function normalizeGain(activeDb: number, peakDb: number, target = LOUDNESS_TARGET_DB): number {
+  const want = Math.pow(10, (target - activeDb) / 20);
+  const peakRoom = Math.pow(10, (-1 - peakDb) / 20);
+  return Math.round(Math.max(0.05, Math.min(2, want, peakRoom)) * 100) / 100;
+}

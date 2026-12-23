@@ -9,7 +9,7 @@ import type { useProjectActions } from './useProjectActions';
 export function ProjectCard({ p, actions, busy }: { p: Project; actions?: ReturnType<typeof useProjectActions>['actions']; busy?: boolean }) {
   const nav = useNavigate();
   const r = p.settings.width / p.settings.height;
-  const media = p.assets.filter((a) => a.kind !== 'lut').length;
+  const media = p.assets.filter((a) => a.kind !== 'lut' && a.kind !== 'font').length;
   const clips = p.tracks.reduce((n, t) => n + t.clips.length, 0);
   const dur = projectDuration(p);
   return (

@@ -7,12 +7,14 @@ import { ALL_FORMATS, AudioSampleSink, BlobSource, CanvasSink, Input } from 'med
 
 export type AnalysisRequest =
   | { type: 'silence'; blob: Blob; from: number; to: number; thresholdDb: number; minSilence: number; padding: number }
-  | { type: 'scenes'; blob: Blob; from: number; to: number; sensitivity: number };
+  | { type: 'scenes'; blob: Blob; from: number; to: number; sensitivity: number }
+  | { type: 'loudness'; blob: Blob; from: number; to: number };
 
 export type AnalysisMessage =
   | { type: 'progress'; value: number }
   | { type: 'silence'; ranges: [number, number][]; total: number }
   | { type: 'scenes'; cuts: number[] }
+  | { type: 'loudness'; activeDb: number; peakDb: number }
   | { type: 'error'; message: string };
 
 const post = (m: AnalysisMessage) => (self as unknown as Worker).postMessage(m);
@@ -20,6 +22,7 @@ const post = (m: AnalysisMessage) => (self as unknown as Worker).postMessage(m);
 self.onmessage = async (e: MessageEvent<AnalysisRequest>) => {
   try {
     if (e.data.type === 'silence') await silence(e.data);
+    else if (e.data.type === 'loudness') await loudness(e.data);
     else await scenes(e.data);
   } catch (err) {
     post({ type: 'error', message: err instanceof Error ? err.message : String(err) });
@@ -67,6 +70,48 @@ async function silence(r: Extract<AnalysisRequest, { type: 'silence' }>) {
     .map(([a, b]) => [a === r.from ? a : a + r.padding, b === r.to ? b : b - r.padding] as [number, number])
     .filter(([a, b]) => b - a > 0.05);
   post({ type: 'silence', ranges: kept, total: kept.reduce((s, [a, b]) => s + b - a, 0) });
+}
+
+/**
+ * Loudness of the clip: mean power of the 400 ms windows that are not near-silent (gated like
+ * EBU R128's relative gate, simplified), and the sample peak. Both in dBFS.
+ */
+async function loudness(r: Extract<AnalysisRequest, { type: 'loudness' }>) {
+  const input = new Input({ source: new BlobSource(r.blob), formats: ALL_FORMATS });
+  const track = await input.getPrimaryAudioTrack();
+  if (!track) throw new Error('This clip has no audio to analyse.');
+  if (!(await track.canDecode())) throw new Error("This browser can't decode this clip's audio.");
+  const WIN = 0.4;
+  const wins: number[] = [];
+  let acc = 0, n = 0, need = 0, peak = 0;
+  const span = Math.max(0.001, r.to - r.from);
+  const sink = new AudioSampleSink(track);
+  for await (const s of sink.samples(r.from, r.to)) {
+    const sr = s.sampleRate;
+    if (!need) need = Math.round(WIN * sr);
+    const chans = Math.min(2, s.numberOfChannels);
+    const planes: Float32Array[] = [];
+    for (let c = 0; c < chans; c++) { const b = new Float32Array(s.numberOfFrames); s.copyTo(b, { planeIndex: c, format: 'f32-planar' }); planes.push(b); }
+    for (let i = 0; i < s.numberOfFrames; i++) {
+      const t = s.timestamp + i / sr;
+      if (t < r.from || t >= r.to) continue;
+      let pw = 0;
+      for (const b of planes) { const v = b[i]; pw += v * v; const a = Math.abs(v); if (a > peak) peak = a; }
+      acc += pw / planes.length; n++;
+      if (n >= need) { wins.push(acc / n); acc = 0; n = 0; }
+    }
+    s.close();
+    post({ type: 'progress', value: Math.min(1, (s.timestamp - r.from) / span) });
+  }
+  if (n > need / 4) wins.push(acc / n);
+  input.dispose?.();
+  const db = (p: number) => 10 * Math.log10(p + 1e-12);
+  const loud = wins.filter((p) => db(p) > -60);
+  if (!loud.length) throw new Error('This clip is silent.');
+  const mean = loud.reduce((a, b) => a + b, 0) / loud.length;
+  const gated = loud.filter((p) => db(p) > db(mean) - 10); // relative gate
+  const active = gated.reduce((a, b) => a + b, 0) / Math.max(1, gated.length);
+  post({ type: 'loudness', activeDb: db(active), peakDb: 20 * Math.log10(peak + 1e-12) });
 }
 
 async function scenes(r: Extract<AnalysisRequest, { type: 'scenes' }>) {

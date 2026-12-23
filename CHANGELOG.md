@@ -49,6 +49,24 @@
 - **Cue editing**: split a subtitle at the playhead, merge with the next, add a subtitle at the playhead (fits into the gap), and an optional **speaker label** per subtitle ("Name: " prefix, kept in SRT export).
 - Existing on-device Whisper generation (consent, progress, offline handling), style controls, timing fields, sync shift and SRT import/export are unchanged.
 
+### Phase 8 — smart tools
+- **Normalize loudness** (Smart tab): measures the clip on your device (gated 400 ms windows) and sets its volume to a steady −18 dB level with peaks kept below −1 dB; volume automation keeps its shape.
+- **Clean voice**: normalize + rumble/hiss filter + Voice boost EQ in one click.
+- Existing: silence removal, scene-cut detection with split, on-device subtitles; export **Fit/Fill** reframing changes aspect ratio (16:9 ↔ 9:16 ↔ 1:1 ↔ 4:5).
+- Not built (documented in KNOWN_LIMITATIONS): subject-tracking smart reframe, background removal / segmentation, smart clip suggestions.
+
+### Phase 9 — text and graphics
+- **Font upload** (.ttf/.otf/.woff/.woff2, up to 15 MB): stored on this device with the project, listed under "Your fonts", used by the preview and by the export worker; included in backups.
+- **Letter spacing** (−10…40 px) and **line spacing** (0.8–2.5×) for text, also respected by karaoke highlighting and background boxes.
+- **Shapes**: rectangle, rounded box, circle, frame, line, arrow in any colour, added as image overlays (move, resize, rotate, animate, keyframe like stickers).
+- Existing: title presets incl. two lower thirds, quote, outline/shadow/box, built-in text animations, stickers, keyframes. Fixed a stale "Auto subtitles coming soon" note in the Text tool.
+
+### Phase 10 — masks and chroma key
+- **Masks** (Edit tab → Mask): rectangle or ellipse, position and size as a share of the picture, **feather** (soft edge) and **invert**. Rendered on a scratch canvas with the same code in preview and export.
+- **Chroma key** (Edit tab → Chroma key): remove a green or blue screen (or any picked colour) with similarity, smoothness and spill removal; GPU shader with an identical CPU fallback. Put the keyed clip on the Overlay track above a background.
+- Existing: crop, transform (position, scale, rotation, flip), overlay tracks for picture-in-picture, opacity keyframes.
+- Background removal without a green screen is not available (see KNOWN_LIMITATIONS).
+
 ## UI/UX redesign (after 1.0.0-rc.1)
 Changed — design system
 - Neutral professional greys, semantic colour tokens (app, panel, raised, line, text, accent, selection, track colours, states) and documented z-index layers in `src/styles/index.css`; solid accent buttons (no gradients or glow), 6 px radius, slim sliders.

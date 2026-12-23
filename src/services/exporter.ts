@@ -89,6 +89,7 @@ export function startExport(
         if (c.type !== 'text') used.add(c.assetId);
         if ((c.type === 'video' || c.type === 'image') && c.adjustments.lutAssetId) used.add(c.adjustments.lutAssetId);
       }
+      for (const a of project.assets) if (a.kind === 'font') used.add(a.id);
       const media: Record<string, Blob> = {};
       for (const id of used) {
         const b = await getMedia(id);

@@ -4,7 +4,8 @@
  * exporter (worker) through OffscreenCanvas, so the result is identical.
  * When WebGL2 is unavailable, the same maths runs on the CPU (slower, same result).
  */
-import type { Adjustments, CurvePoints, Curves } from '../types/project';
+import type { Adjustments, ChromaKey, CurvePoints, Curves } from '../types/project';
+import { CHROMA_GLSL, chromaActive, chromaParams, chromaPixel } from './chroma';
 
 export interface LutData { size: number; data: Uint8Array } // RGB, r fastest
 
@@ -18,6 +19,7 @@ in vec2 v_uv; out vec4 o;
 uniform sampler2D u_src; uniform sampler2D u_curves; uniform sampler3D u_lut;
 uniform vec4 u_crop; uniform float u_temp, u_tint, u_hi, u_sh, u_lutAmt, u_lutSize, u_vig, u_sharp; uniform vec3 u_gain; uniform vec2 u_texel;
 uniform vec3 u_lvl; uniform vec3 u_whS, u_whM, u_whH; uniform float u_hslH[6], u_hslS[6], u_hslL[6]; uniform float u_hslOn;
+${CHROMA_GLSL}
 vec3 rgb2hsv(vec3 c) {
   float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), d = mx - mn;
   float h = 0.0;
@@ -58,6 +60,7 @@ void main() {
   vec2 uv = u_crop.xy + v_uv * u_crop.zw;
   vec4 s = texture(u_src, uv);
   vec3 c = s.rgb;
+  float ka = chromaKey(c);
   if (u_sharp > 0.0) {
     vec3 nb = texture(u_src, uv + vec2(u_texel.x, 0.0)).rgb + texture(u_src, uv - vec2(u_texel.x, 0.0)).rgb
             + texture(u_src, uv + vec2(0.0, u_texel.y)).rgb + texture(u_src, uv - vec2(0.0, u_texel.y)).rgb;
@@ -76,7 +79,7 @@ void main() {
     c = mix(c, texture(u_lut, lc).rgb, u_lutAmt);
   }
   if (u_vig > 0.0) { float d = distance(v_uv, vec2(0.5)); c *= 1.0 - u_vig * smoothstep(0.25, 0.75, d); }
-  o = vec4(c, s.a);
+  o = vec4(c, s.a * ka);
 }`;
 
 const isIdentity = (p: CurvePoints) => Math.abs(p[0] - 0.25) < 1e-3 && Math.abs(p[1] - 0.5) < 1e-3 && Math.abs(p[2] - 0.75) < 1e-3;
@@ -230,7 +233,7 @@ export class ColorProcessor {
       const loc = gl.getAttribLocation(prog, 'a_pos');
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-      for (const n of ['u_src', 'u_curves', 'u_lut', 'u_crop', 'u_temp', 'u_tint', 'u_hi', 'u_sh', 'u_lutAmt', 'u_lutSize', 'u_vig', 'u_gain', 'u_sharp', 'u_texel', 'u_lvl', 'u_whS', 'u_whM', 'u_whH', 'u_hslH', 'u_hslS', 'u_hslL', 'u_hslOn']) this.u[n] = gl.getUniformLocation(prog, n);
+      for (const n of ['u_src', 'u_curves', 'u_lut', 'u_crop', 'u_temp', 'u_tint', 'u_hi', 'u_sh', 'u_lutAmt', 'u_lutSize', 'u_vig', 'u_gain', 'u_sharp', 'u_texel', 'u_lvl', 'u_whS', 'u_whM', 'u_whH', 'u_hslH', 'u_hslS', 'u_hslL', 'u_hslOn', 'u_ckOn', 'u_ckKey', 'u_ckP']) this.u[n] = gl.getUniformLocation(prog, n);
       gl.uniform1i(this.u.u_src, 0); gl.uniform1i(this.u.u_curves, 1); gl.uniform1i(this.u.u_lut, 2);
       const tex2d = () => { const t = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
       this.srcTex = tex2d();
@@ -261,7 +264,7 @@ export class ColorProcessor {
     return true;
   }
 
-  private processCpu(src: TexImageSource, sx: number, sy: number, sw: number, sh: number, w: number, h: number, a: Adjustments): OffscreenCanvas | null {
+  private processCpu(src: TexImageSource, sx: number, sy: number, sw: number, sh: number, w: number, h: number, a: Adjustments, chroma?: ChromaKey | null): OffscreenCanvas | null {
     if (!this.cpuReady()) return null;
     const { canvas, ctx, luts } = this.cpu!;
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -279,6 +282,7 @@ export class ColorProcessor {
     const pg = proParams(a);
     const pgOn = pg.active;
     const px: [number, number, number] = [0, 0, 0];
+    const ck = chromaActive(chroma) ? chromaParams(chroma) : null;
     const cl = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
     const ss = (e0: number, e1: number, x: number) => { const k = cl((x - e0) / (e1 - e0)); return k * k * (3 - 2 * k); };
     for (let y = 0; y < h; y++) {
@@ -291,6 +295,8 @@ export class ColorProcessor {
           g0 = cl(g0 + sharp * (4 * g0 - (orig[xl + 1] + orig[xr + 1] + orig[yu + 1] + orig[yd + 1]) / 255));
           b0 = cl(b0 + sharp * (4 * b0 - (orig[xl + 2] + orig[xr + 2] + orig[yu + 2] + orig[yd + 2]) / 255));
         }
+        let ka = 1;
+        if (ck) { px[0] = r0; px[1] = g0; px[2] = b0; ka = chromaPixel(px, ck); r0 = px[0]; g0 = px[1]; b0 = px[2]; }
         let r = r0 * mr, g = g0 * mg, b = b0 * mb;
         const l = 0.2126 * cl(r) + 0.7152 * cl(g) + 0.0722 * cl(b);
         const add = shd * 0.3 * (1 - l) * (1 - l) + hi * 0.3 * l * l;
@@ -307,6 +313,7 @@ export class ColorProcessor {
           r *= f; g *= f; b *= f;
         }
         d[i] = r * 255 + 0.5; d[i + 1] = g * 255 + 0.5; d[i + 2] = b * 255 + 0.5;
+        if (ka < 1) d[i + 3] = d[i + 3] * ka;
       }
     }
     ctx.putImageData(img, 0, 0);
@@ -337,12 +344,12 @@ export class ColorProcessor {
    * Grade the source rectangle (sx, sy, sw, sh in source pixels) into an outW×outH canvas.
    * Returns null when grading is unavailable (caller then draws the source directly).
    */
-  process(src: TexImageSource, srcW: number, srcH: number, sx: number, sy: number, sw: number, sh: number, outW: number, outH: number, a: Adjustments): AnyCanvas | null {
+  process(src: TexImageSource, srcW: number, srcH: number, sx: number, sy: number, sw: number, sh: number, outW: number, outH: number, a: Adjustments, chroma?: ChromaKey | null): AnyCanvas | null {
     const gl = this.gl;
     const canvas = this.canvas;
     const w = Math.max(1, Math.min(4096, Math.round(outW)));
     const h = Math.max(1, Math.min(4096, Math.round(outH)));
-    if (!gl || !canvas) return this.processCpu(src, sx, sy, sw, sh, w, h, a);
+    if (!gl || !canvas) return this.processCpu(src, sx, sy, sw, sh, w, h, a, chroma);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     gl.viewport(0, 0, w, h);
     gl.useProgram(this.prog);
@@ -376,6 +383,10 @@ export class ColorProcessor {
     gl.uniform1fv(this.u.u_hslH, pg.hslH); gl.uniform1fv(this.u.u_hslS, pg.hslS); gl.uniform1fv(this.u.u_hslL, pg.hslL);
     gl.uniform1f(this.u.u_hslOn, pg.hslOn ? 1 : 0);
     gl.uniform1f(this.u.u_sharp, (a.sharpen ?? 0) / 100);
+    const ck = chromaActive(chroma) ? chromaParams(chroma) : null;
+    gl.uniform1f(this.u.u_ckOn, ck ? 1 : 0);
+    gl.uniform2f(this.u.u_ckKey, ck?.kcb ?? 0, ck?.kcr ?? 0);
+    gl.uniform3f(this.u.u_ckP, ck?.sim ?? 0.4, ck?.smooth ?? 0.1, ck?.spill ?? 0);
     // one output pixel in source texture coordinates
     gl.uniform2f(this.u.u_texel, sw / srcW / w, sh / srcH / h);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

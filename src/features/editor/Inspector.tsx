@@ -2,7 +2,7 @@ import { FONTS } from './fonts';
 import { useRef, useState } from 'react';
 import { RotateCw, FlipHorizontal, RotateCcw, VolumeX, Volume2, Diamond, ChevronLeft, ChevronRight, Lock, Upload, X, Layers } from 'lucide-react';
 import type {
-  AnimProp, AudioClip, Clip, Ease, ImageClip, Keyframe, Project, TextClip, TextAnimation, Transition, TransitionType, VideoClip, VisualClip,
+  AnimProp, AudioClip, ChromaKey, Clip, ClipMask, Ease, ImageClip, Keyframe, Project, TextClip, TextAnimation, Transition, TransitionType, VideoClip, VisualClip,
 } from '../../types/project';
 import { useEditor, useProject } from '../../stores/editorStore';
 import { useSettings } from '../../stores/settingsStore';
@@ -15,7 +15,7 @@ import { usePlayback, useEngine } from './context';
 import { useLive } from './useLive';
 import { CurveEditor } from './CurveEditor';
 import { ColorWheel } from './ColorWheel';
-import { importLutFile } from '../media/importMedia';
+import { importFontFile, importLutFile } from '../media/importMedia';
 import { toast } from '../../components/ui/toastStore';
 
 /** Live edits (slider drags) update without undo steps; releasing creates ONE undo step. */
@@ -48,7 +48,7 @@ function ProjectProps({ project }: { project: Project }) {
       <div className="space-y-4">
         <div className="rounded-lg border border-ink-800 bg-ink-850/60 p-3">
           <p className="text-sm text-ink-100">{project.settings.width} × {project.settings.height} · {project.settings.fps} fps</p>
-          <p className="mt-1 text-xs text-ink-500">{project.assets.filter((a) => a.kind !== 'lut').length} media files · {project.tracks.reduce((n, t) => n + t.clips.length, 0)} clips · {project.tracks.length} tracks</p>
+          <p className="mt-1 text-xs text-ink-500">{project.assets.filter((a) => a.kind !== 'lut' && a.kind !== 'font').length} media files · {project.tracks.reduce((n, t) => n + t.clips.length, 0)} clips · {project.tracks.length} tracks</p>
         </div>
         <label className="flex items-center justify-between text-xs text-ink-300">Background colour
           <input type="color" aria-label="Background colour" value={project.settings.background} onChange={(e) => live((p) => ({ ...p, settings: { ...p.settings, background: e.target.value } }))} onBlur={commit} className="h-8 w-12 cursor-pointer rounded border-0 bg-transparent" />
@@ -137,7 +137,70 @@ function VisualEdit({ clip }: { clip: VisualClip }) {
           <Slider label="Bottom" value={clip.transform.crop.bottom} min={0} max={0.45} step={0.005} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => crop({ bottom: v })} onCommit={commit} />
         </>}
       </Section>
+      <MaskProps clip={clip} />
+      <ChromaProps clip={clip} />
     </>
+  );
+}
+
+const DEFAULT_MASK: ClipMask = { shape: 'ellipse', x: 0.2, y: 0.1, w: 0.6, h: 0.8, feather: 0.05, invert: false };
+
+function MaskProps({ clip }: { clip: VisualClip }) {
+  const { live, commit } = useLive();
+  const apply = useEditor((s) => s.apply);
+  const m = clip.mask ?? null;
+  const set = (patch: Partial<ClipMask>) => live((p) => updateClip<VisualClip>(p, clip.id, { mask: { ...(m ?? DEFAULT_MASK), ...patch } }));
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+  return (
+    <Section title="Mask" action={m ? <button className="text-[11px] text-ink-400 hover:text-white" onClick={() => apply((p) => updateClip<VisualClip>(p, clip.id, { mask: null }))}>Remove</button> : undefined}>
+      <div className="grid grid-cols-3 gap-1" role="group" aria-label="Mask shape">
+        {([['none', 'None'], ['rect', 'Rectangle'], ['ellipse', 'Ellipse']] as const).map(([k, label]) => {
+          const on = k === 'none' ? !m : m?.shape === k;
+          return <button key={k} className={`chip ${on ? 'chip-on' : ''}`} aria-pressed={on}
+            onClick={() => apply((p) => updateClip<VisualClip>(p, clip.id, { mask: k === 'none' ? null : { ...(m ?? DEFAULT_MASK), shape: k } }))}>{label}</button>;
+        })}
+      </div>
+      {m && <>
+        <Slider label="Mask X" value={m.x} min={0} max={1} step={0.01} format={pct} onChange={(v) => set({ x: v })} onCommit={commit} />
+        <Slider label="Mask Y" value={m.y} min={0} max={1} step={0.01} format={pct} onChange={(v) => set({ y: v })} onCommit={commit} />
+        <Slider label="Mask width" value={m.w} min={0.02} max={1} step={0.01} format={pct} onChange={(v) => set({ w: v })} onCommit={commit} />
+        <Slider label="Mask height" value={m.h} min={0.02} max={1} step={0.01} format={pct} onChange={(v) => set({ h: v })} onCommit={commit} />
+        <Slider label="Feather" value={m.feather} min={0} max={0.5} step={0.01} format={pct} onChange={(v) => set({ feather: v })} onCommit={commit} />
+        <label className="flex items-center justify-between text-xs text-ink-300">Invert (hide inside)
+          <input type="checkbox" aria-label="Invert mask" checked={m.invert} onChange={(e) => apply((p) => updateClip<VisualClip>(p, clip.id, { mask: { ...m, invert: e.target.checked } }))} />
+        </label>
+        <p className="text-[10px] text-ink-500">Positions are a share of the clip's picture. Use the Overlay track and Scale/Position for picture-in-picture.</p>
+      </>}
+    </Section>
+  );
+}
+
+const DEFAULT_CHROMA: ChromaKey = { color: '#00ff00', similarity: 0.4, smoothness: 0.08, spill: 0.4 };
+
+function ChromaProps({ clip }: { clip: VisualClip }) {
+  const { live, commit } = useLive();
+  const apply = useEditor((s) => s.apply);
+  const engine = useEngine();
+  const k = clip.chroma ?? null;
+  const set = (patch: Partial<ChromaKey>) => live((p) => updateClip<VisualClip>(p, clip.id, { chroma: { ...(k ?? DEFAULT_CHROMA), ...patch } }));
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+  return (
+    <Section title="Chroma key (green screen)">
+      <label className="flex items-center justify-between text-xs text-ink-300">Remove a background colour
+        <input type="checkbox" aria-label="Chroma key" checked={!!k} onChange={(e) => apply((p) => updateClip<VisualClip>(p, clip.id, { chroma: e.target.checked ? { ...DEFAULT_CHROMA } : null }))} />
+      </label>
+      {k && <>
+        <div className="flex items-center gap-2 text-xs text-ink-300">
+          Key colour <input type="color" aria-label="Key colour" value={k.color} onChange={(e) => set({ color: e.target.value })} onBlur={commit} className="h-7 w-10 rounded bg-transparent" />
+          <button className={`chip ${k.color.toLowerCase() === '#00ff00' ? 'chip-on' : ''}`} onClick={() => apply((p) => updateClip<VisualClip>(p, clip.id, { chroma: { ...k, color: '#00ff00' } }))}>Green</button>
+          <button className={`chip ${k.color.toLowerCase() === '#0000ff' ? 'chip-on' : ''}`} onClick={() => apply((p) => updateClip<VisualClip>(p, clip.id, { chroma: { ...k, color: '#0000ff' } }))}>Blue</button>
+        </div>
+        <Slider label="Similarity" value={k.similarity} min={0.01} max={1} step={0.01} format={pct} onChange={(v) => set({ similarity: v })} onCommit={commit} />
+        <Slider label="Smoothness" value={k.smoothness} min={0.01} max={0.5} step={0.01} format={pct} onChange={(v) => set({ smoothness: v })} onCommit={commit} />
+        <Slider label="Spill removal" value={k.spill} min={0} max={1} step={0.01} format={pct} onChange={(v) => set({ spill: v })} onCommit={commit} />
+        <p className="text-[10px] text-ink-500">{engine.gradingMode === 'cpu' ? 'Runs on the processor in this browser (slower preview).' : 'Runs on the graphics card.'} Put the keyed clip on the Overlay track above a background.</p>
+      </>}
+    </Section>
   );
 }
 
@@ -583,6 +646,18 @@ const ANIMS: TextAnimation[] = ['none', 'fade', 'slide-up', 'pop', 'typewriter']
 
 function TextProps({ clip }: { clip: TextClip }) {
   const { live, commit } = useLive();
+  const project = useProject();
+  const apply = useEditor((s) => s.apply);
+  const fontInput = useRef<HTMLInputElement>(null);
+  const custom = (project?.assets ?? []).filter((a) => a.kind === 'font' && a.fontFamily).map((a) => a.fontFamily!);
+  const onFont = async (f: File | undefined) => {
+    if (!f || !project) return;
+    try {
+      const asset = await importFontFile(project.id, f);
+      apply((p) => updateClip<TextClip>({ ...p, assets: [...p.assets, asset] }, clip.id, { fontFamily: asset.fontFamily! }));
+      toast.success(`Font "${asset.fontFamily}" added and applied`);
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'Could not read this font.'); }
+  };
   const set = (patch: Partial<TextClip>) => live((p) => updateClip<TextClip>(p, clip.id, patch));
   const once = (patch: Partial<TextClip>) => { set(patch); commit(); };
   return (
@@ -593,15 +668,22 @@ function TextProps({ clip }: { clip: TextClip }) {
         <Slider label="Duration" value={clip.duration} min={0.2} max={60} step={0.1} unit="s" onChange={(v) => set({ duration: v })} onCommit={commit} />
       </Section>
       <Section title="Font">
-        <select aria-label="Font" className="field w-full" value={clip.fontFamily} onChange={(e) => once({ fontFamily: e.target.value })}>
-          {FONTS.map((f) => <option key={f} value={f} style={{ fontFamily: f }}>{f}</option>)}
-        </select>
+        <div className="flex gap-2">
+          <select aria-label="Font" className="field min-w-0 flex-1" value={clip.fontFamily} onChange={(e) => once({ fontFamily: e.target.value })}>
+            {custom.length > 0 && <optgroup label="Your fonts">{custom.map((f) => <option key={f} value={f} style={{ fontFamily: f }}>{f}</option>)}</optgroup>}
+            <optgroup label="Built-in">{FONTS.map((f) => <option key={f} value={f} style={{ fontFamily: f }}>{f}</option>)}</optgroup>
+          </select>
+          <button className="btn-icon" title="Upload a font (.ttf, .otf, .woff, .woff2)" aria-label="Upload typeface file" onClick={() => fontInput.current?.click()}><Upload size={15} /></button>
+          <input ref={fontInput} type="file" accept=".ttf,.otf,.woff,.woff2" hidden data-testid="font-input" onChange={(e) => { void onFont(e.target.files?.[0]); e.target.value = ''; }} />
+        </div>
         <Slider label="Size" value={clip.fontSize} min={12} max={300} onChange={(v) => set({ fontSize: v })} onCommit={commit} unit="px" />
         <Slider label="Weight" value={clip.weight} min={100} max={900} step={100} onChange={(v) => set({ weight: v, bold: v >= 600 })} onCommit={commit} />
         <div className="flex items-center gap-3 text-xs text-ink-300">
           <label className="flex items-center gap-2">Colour <input type="color" aria-label="Text colour" value={clip.color} onChange={(e) => set({ color: e.target.value })} onBlur={commit} className="h-7 w-10 rounded bg-transparent" /></label>
           <label className="flex items-center gap-2">Italic <input type="checkbox" checked={clip.italic} onChange={(e) => once({ italic: e.target.checked })} /></label>
         </div>
+        <Slider label="Letter spacing" value={clip.letterSpacing ?? 0} min={-10} max={40} step={0.5} unit="px" onChange={(v) => set({ letterSpacing: v })} onCommit={commit} />
+        <Slider label="Line spacing" value={clip.lineHeight ?? 1.25} min={0.8} max={2.5} step={0.05} format={(v) => `${v.toFixed(2)}×`} onChange={(v) => set({ lineHeight: v })} onCommit={commit} />
         <div className="grid grid-cols-3 gap-1" role="group" aria-label="Alignment">
           {(['left', 'center', 'right'] as const).map((a) => <button key={a} onClick={() => once({ align: a })} aria-pressed={clip.align === a} className={`chip capitalize ${clip.align === a ? 'chip-on' : ''}`}>{a}</button>)}
         </div>

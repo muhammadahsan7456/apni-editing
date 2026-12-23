@@ -2,13 +2,14 @@ import { useRef, useState } from 'react';
 import { Film, Music2, Upload, Plus, Trash2, Loader2, Sparkles, Image as ImageIcon, AudioWaveform, ScanLine, Search, Eye, EyeOff, X, RotateCcw } from 'lucide-react';
 import type { MediaAsset, VideoClip, FilterPreset, TextClip, VisualClip, AudioClip, EffectKey, Adjustments } from '../../types/project';
 import { useEditor, useProject } from '../../stores/editorStore';
-import { findClip, placeAsset, removeAsset, removeSourceRanges, setSpeed, splitAtTimes, updateClip } from '../../engine/timeline';
+import { defaultAudioFx, findClip, normalizeGain, placeAsset, removeAsset, removeSourceRanges, setSpeed, splitAtTimes, updateClip, LOUDNESS_TARGET_DB } from '../../engine/timeline';
 import { analyse } from '../../services/analysis';
 import { getMedia } from '../../services/storage';
 import { Slider } from '../../components/ui/Slider';
 import { buildFilter, FILTER_PRESETS } from '../../engine/render';
 import { ACCEPT_AUDIO, ACCEPT_IMAGE, ACCEPT_VIDEO } from '../../services/media';
 import { STICKERS, stickerDataUrl, stickerToPng } from '../stickers/stickers';
+import { SHAPES, shapeToPng, type ShapeKind } from '../stickers/shapes';
 import { importIntoProject } from '../media/importMedia';
 import { formatBytes, formatTime } from '../../utils/format';
 import { toast } from '../../components/ui/toastStore';
@@ -160,11 +161,47 @@ function TextTab() {
           </button>
         ))}
       </div>
-      <div className="mt-6 rounded-lg border border-ink-800 p-3 text-xs text-ink-400">
-        <div className="mb-1 flex items-center gap-2 font-medium text-ink-200"><Sparkles size={14} className="text-saffron-400" /> Auto subtitles <ComingSoonBadge /></div>
-        On-device speech-to-text is planned. Until then, use the Subtitle preset and type your captions.
-      </div>
+      <ShapesSection />
+      <p className="mt-4 text-[11px] text-ink-500">Auto subtitles from speech are in the Subtitles tool. Upload your own fonts from the Font section on the right.</p>
     </div>
+  );
+}
+
+function ShapesSection() {
+  const engine = useEngine();
+  const apply = useEditor((s) => s.apply);
+  const [color, setColor] = useState('#ff6b3d');
+  const [busy, setBusy] = useState<ShapeKind | null>(null);
+  const add = async (kind: ShapeKind, name: string) => {
+    setBusy(kind);
+    try {
+      const file = await shapeToPng(kind, color);
+      const cur = useEditor.getState().history!.present;
+      const r = await importIntoProject(cur, [file]);
+      if (r.errors.length) throw new Error(r.errors[0]);
+      const asset = { ...r.added[0], name: `${name} (shape)` };
+      const at = engine.currentTime;
+      apply((p) => placeAsset({ ...p, assets: [...p.assets, asset] }, asset, at));
+      toast.success(`${name} added at the playhead`);
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'Could not add the shape.'); }
+    setBusy(null);
+  };
+  return (
+    <section className="mt-6" aria-label="Shapes">
+      <div className="mb-2 flex items-center justify-between">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-400">Shapes</h3>
+        <label className="flex items-center gap-2 text-[11px] text-ink-400">Colour <input type="color" aria-label="Shape colour" value={color} onChange={(e) => setColor(e.target.value)} className="h-6 w-8 rounded bg-transparent" /></label>
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {SHAPES.map((s) => (
+          <button key={s.kind} disabled={!!busy} aria-label={`Add ${s.name}`} onClick={() => void add(s.kind, s.name)} className="flex h-14 flex-col items-center justify-center gap-1 rounded-lg bg-ink-850 text-[11px] text-ink-200 hover:ring-1 hover:ring-ember-500 disabled:opacity-50">
+            {busy === s.kind ? <Loader2 size={14} className="animate-spin" /> : <span aria-hidden className="block h-4 w-6" style={{ background: s.kind === 'frame' ? 'transparent' : color, border: s.kind === 'frame' ? `2px solid ${color}` : undefined, borderRadius: s.kind === 'circle' ? '9999px' : s.kind === 'rounded' ? 4 : 0, height: s.kind === 'line' || s.kind === 'arrow' ? 3 : undefined }} />}
+            {s.name}
+          </button>
+        ))}
+      </div>
+      <p className="mt-2 text-[10px] text-ink-500">Shapes go on the overlay track as images: move, resize, rotate, animate and keyframe them like stickers.</p>
+    </section>
   );
 }
 
@@ -387,6 +424,26 @@ function SmartTab() {
     } catch (e) { toast.error(e instanceof Error ? e.message : 'Analysis failed.'); }
     setBusy(null);
   };
+  const normalize = async (voice: boolean) => {
+    if (!clip) return;
+    const blob = await getMedia(clip.assetId);
+    if (!blob) { toast.error('The media file for this clip is missing.'); return; }
+    setBusy('Measuring loudness… 0%');
+    try {
+      const job = analyse<'loudness'>({ type: 'loudness', blob, from: clip.in, to: clip.out }, (v) => setBusy(`Measuring loudness… ${Math.round(v * 100)}%`));
+      const r = await job.promise;
+      const vol = normalizeGain(r.activeDb, r.peakDb);
+      const fx = clip.audioFx ?? defaultAudioFx();
+      // keep the shape of any volume automation, scaled to the new level
+      const k = vol / (clip.volume || 1);
+      const volumeKeys = clip.volumeKeys?.map((x) => ({ ...x, v: Math.min(2, Math.max(0, Math.round(x.v * k * 100) / 100)) }));
+      apply((p) => updateClip(p, clip.id, voice
+        ? { volume: vol, volumeKeys, audioFx: { ...fx, cleanup: true, eq: { low: -4, mid: 3, high: 2 } } }
+        : { volume: vol, volumeKeys }));
+      toast.success(`Loudness was ${r.activeDb.toFixed(1)} dB → volume set to ${Math.round(vol * 100)}%${voice ? ' with voice clean-up' : ''}. Ctrl+Z undoes it.`);
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'Could not measure this clip.'); }
+    setBusy(null);
+  };
   const sil = silences && clip && silences.clipId === clip.id ? silences : null;
   const sc = cuts && clip && cuts.clipId === clip.id ? cuts : null;
   return (
@@ -416,6 +473,17 @@ function SmartTab() {
               ))}
             </>}
           </div>
+          {asset?.hasAudio && (
+            <div className="card space-y-3 p-3">
+              <div className="flex items-center gap-2 text-sm font-medium text-ink-100"><Sparkles size={16} className="text-ember-400" /> Auto audio clean-up</div>
+              <p className="text-[11px] text-ink-500">Measures the clip's loudness on your device and sets its volume to a steady {LOUDNESS_TARGET_DB} dB level (peaks kept below −1 dB). "Clean voice" also adds the rumble/hiss filter and the Voice boost EQ.</p>
+              <div className="grid grid-cols-2 gap-2">
+                <button className="btn-secondary" disabled={!!busy} onClick={() => void normalize(false)}>Normalize loudness</button>
+                <button className="btn-secondary" disabled={!!busy} onClick={() => void normalize(true)}>Clean voice</button>
+              </div>
+              {busy?.startsWith('Measuring') && <p className="flex items-center gap-2 text-xs text-ink-400"><Loader2 size={13} className="animate-spin" /> {busy}</p>}
+            </div>
+          )}
           {clip.type === 'video' && (
             <div className="card space-y-3 p-3">
               <div className="flex items-center gap-2 text-sm font-medium text-ink-100"><ScanLine size={16} className="text-violet-clip" /> Scene detection</div>

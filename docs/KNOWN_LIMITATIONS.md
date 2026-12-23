@@ -16,6 +16,20 @@ Honest list of what Apni Editing does not do (yet), and why. Updated as the miss
 - Ducking reacts to where other clips are on the timeline, not to actual speech, so it also ducks during silent parts of those clips.
 - The preview's EQ is played by the browser's audio engine; the export applies the same formulas itself. Automated tests measure the exported audio; the preview sound is not measured automatically.
 
+## Smart tools
+- **Smart reframe with subject tracking is not available.** Changing the shape at export uses Fit (bars) or Fill (centre crop); the crop does not follow a person.
+- **Background removal and subject segmentation are not available.** They need an on-device segmentation model (tens of MB) run on every frame, which is too slow for export on ordinary laptops in this architecture. Chroma key (green screen) is the practical alternative (Phase 10).
+- **Smart clip suggestions** (picking highlights automatically) are not available.
+- Loudness normalisation uses a simplified gated RMS measurement, not a certified EBU R128/LUFS meter.
+
+## Text and graphics
+- Shapes are images: to change a shape's colour, add it again in the new colour.
+- Layer order is the track order (move overlay tracks up/down); clips on one track do not overlap.
+
+## Masks and keying
+- Masks are static shapes (not keyframed yet) and follow the clip's own picture, including flips.
+- Chroma key works best on evenly lit green or blue screens; it is not AI background removal.
+
 ## Browsers
 - Export needs WebCodecs (Chrome/Edge 94+, Firefox 130+ desktop). Safari is not tested.
 - Linux Chromium/Firefox encode audio as Opus; AAC is used only where the browser provides an AAC encoder (Windows/macOS Chrome/Edge usually do). Not yet verified on Windows.

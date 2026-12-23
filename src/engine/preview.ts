@@ -52,6 +52,7 @@ export class PreviewEngine {
     this.project = p;
     // create players for new clips, drop removed ones
     const live = new Set<string>();
+    for (const a of p.assets) if (a.kind === 'font' && a.fontFamily) void this.loadFont(a.id, a.fontFamily);
     for (const tr of p.tracks) for (const c of tr.clips) {
       if (c.type === 'image') void this.loadImage(c.assetId);
       if ((c.type === 'video' || c.type === 'image') && c.adjustments.lutAssetId) void this.loadLut(c.adjustments.lutAssetId);
@@ -66,6 +67,21 @@ export class PreviewEngine {
     for (const id of [...this.players.keys()]) if (!live.has(id)) this.disposePlayer(id);
     if (!this.playing) this.syncPaused();
     this.render();
+  }
+
+  private fonts = new Set<string>();
+  /** Register an uploaded font with the page so text clips can use it. */
+  private async loadFont(assetId: string, family: string) {
+    if (this.fonts.has(assetId)) return;
+    this.fonts.add(assetId);
+    try {
+      const blob = await this.resolveBlob(assetId);
+      if (!blob) return;
+      const face = new FontFace(family, await blob.arrayBuffer());
+      await face.load();
+      document.fonts.add(face);
+      this.render();
+    } catch { /* unreadable font: text falls back to the system font */ }
   }
 
   private async loadImage(assetId: string) {

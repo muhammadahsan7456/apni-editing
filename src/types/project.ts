@@ -4,8 +4,8 @@
  * Times are in seconds.
  */
 
-/** 'lut' = a colour look-up table (.cube) used by clip colour grading. */
-export type MediaKind = 'video' | 'audio' | 'image' | 'lut';
+/** 'lut' = a colour look-up table (.cube) used by clip colour grading; 'font' = an uploaded font file. */
+export type MediaKind = 'video' | 'audio' | 'image' | 'lut' | 'font';
 
 export interface MediaAsset {
   id: string;
@@ -19,6 +19,8 @@ export interface MediaAsset {
   hasAudio?: boolean;
   thumbnail?: string; // small data URL (JPEG)
   waveform?: number[]; // normalized peaks 0..1 (audio files)
+  /** For kind 'font': the family name text clips use. */
+  fontFamily?: string;
   createdAt: number;
 }
 
@@ -122,6 +124,8 @@ export interface VideoClip extends ClipBase, VisualProps {
   audioFx?: AudioFx;
   adjustments: Adjustments;
   transform: Transform;
+  mask?: ClipMask | null;
+  chroma?: ChromaKey | null;
 }
 
 /** A still image (PNG/JPG/WebP, transparency kept) or sticker placed on a video track (layer). */
@@ -131,6 +135,27 @@ export interface ImageClip extends ClipBase, VisualProps {
   duration: number;
   adjustments: Adjustments;
   transform: Transform;
+  mask?: ClipMask | null;
+  chroma?: ChromaKey | null;
+}
+
+/** Shape mask in the clip's own frame (0..1 of the cropped picture). */
+export interface ClipMask {
+  enabled?: boolean;
+  shape: 'rect' | 'ellipse';
+  x: number; y: number; w: number; h: number;
+  /** Soft edge as a fraction of the smaller side (0..0.5). */
+  feather: number;
+  invert: boolean;
+}
+
+/** Chroma key (green screen). */
+export interface ChromaKey {
+  enabled?: boolean;
+  color: string; // key colour, e.g. #00ff00
+  similarity: number; // 0..1 how close to the key colour becomes transparent
+  smoothness: number; // 0..1 soft edge width
+  spill: number; // 0..1 remove key colour from edges
 }
 
 export interface AudioClip extends ClipBase {
@@ -183,6 +208,10 @@ export interface TextClip extends ClipBase, VisualProps {
   opacity: number; // 0..1
   /** Word highlighting for captions: 'karaoke' fills words as they are spoken, 'word' lights only the current word. */
   highlight?: { mode: 'karaoke' | 'word'; color: string } | null;
+  /** Extra space between letters in px at 1080 reference (0 = normal). */
+  letterSpacing?: number;
+  /** Line height as a multiple of the font size (default 1.25). */
+  lineHeight?: number;
 }
 
 export type Clip = VideoClip | AudioClip | TextClip | ImageClip;
