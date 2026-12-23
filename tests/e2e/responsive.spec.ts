@@ -156,3 +156,32 @@ test('public site mobile menu still works', async ({ page }) => {
   await expect(page.getByRole('heading', { name: /Free during early access/ })).toBeVisible();
   await noHorizontalOverflow(page);
 });
+
+test.describe('phone touch editing', () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true });
+  test('touch drag moves a clip on the timeline and the move is saved', async ({ page }) => {
+    const errors = trackErrors(page);
+    await page.goto('/app');
+    await page.getByTestId('start-files').setInputFiles([fx('sample-vp9.webm')]);
+    await expect(page).toHaveURL(/\/app\/editor\//, { timeout: 30_000 });
+    const clip = page.getByRole('button', { name: /^video clip/ });
+    await expect(clip).toBeVisible();
+    const b = (await clip.boundingBox())!;
+    // a finger drag: pointer events with pointerType "touch"
+    await clip.evaluate((el, { x, y }) => {
+      const ev = (type: string, cx: number, target: EventTarget) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: cx, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1 }));
+      ev('pointerdown', x, el);
+      for (let i = 1; i <= 10; i++) ev('pointermove', x + i * 8, window);
+      ev('pointerup', x + 80, window);
+    }, { x: b.x + b.width / 2, y: b.y + b.height / 2 });
+    await expect.poll(async () => {
+      const id = page.url().split('/').pop();
+      return page.evaluate((pid) => new Promise<number>((res) => {
+        const r = indexedDB.open('apni-editing');
+        r.onsuccess = () => { const g = r.result.transaction('projects').objectStore('projects').get(pid as string); g.onsuccess = () => { const p = g.result; res(p.tracks.flatMap((t: { clips: { type: string; start: number }[] }) => t.clips).find((c: { type: string }) => c.type === 'video')!.start); r.result.close(); }; };
+      }), id);
+    }, { timeout: 8000 }).toBeGreaterThan(0.3);
+    await noHorizontalOverflow(page);
+    expect(errors).toEqual([]);
+  });
+});

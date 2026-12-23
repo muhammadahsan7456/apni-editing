@@ -72,7 +72,7 @@
   .brand-text { @apply bg-clip-text text-transparent; background-image: linear-gradient(115deg, var(--color-ember-500), var(--color-saffron-400)); }
   .grain { background-image: radial-gradient(rgba(255,255,255,0.035) 1px, transparent 1px); background-size: 3px 3px; }
   .panel { @apply bg-ink-900 border border-ink-800 rounded-lg; }
-  field { @apply w-full rounded-md border border-ink-200 bg-white px-3 py-2 text-sm text-ink-900 outline-none transition focus:border-ember-500 dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100; }
+  .field { @apply w-full rounded-md border border-ink-200 bg-white px-3 py-2 text-sm text-ink-900 outline-none transition focus:border-ember-500 dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100; }
   .label { @apply mb-1 block text-xs font-medium uppercase tracking-wide text-ink-400; }
   /* --- design system (v0.2) --- */
   .chip { @apply inline-flex h-8 items-center justify-center rounded-md border border-ink-700/70 bg-ink-850 px-2 text-[11px] font-medium text-ink-300 transition-colors hover:border-ink-500 hover:text-ink-100 disabled:opacity-40; }

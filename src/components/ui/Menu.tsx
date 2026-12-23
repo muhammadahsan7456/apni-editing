@@ -57,15 +57,15 @@ export function MenuPopup({ x, y, items, onClose, label }: { x: number; y: numbe
   }, [onClose]);
   return createPortal(
     <div ref={ref} role="menu" aria-label={label}
-      className="fixed z-[55] min-w-48 rounded-lg border border-ink-700 bg-ink-850 p-1 text-[13px] text-ink-100 shadow-[0_16px_40px_-8px_rgba(0,0,0,0.75)]"
+      className="fixed z-[55] min-w-48 rounded-lg border border-ink-200 bg-white p-1 text-[13px] text-ink-900 dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100 shadow-[0_16px_40px_-8px_rgba(0,0,0,0.75)]"
       style={{ left: pos.left, top: pos.top, visibility: pos.ready ? 'visible' : 'hidden' }}
       onContextMenu={(e) => e.preventDefault()}>
       {items.map((it, i) => it === 'separator'
-        ? <div key={`s${i}`} role="separator" className="my-1 h-px bg-ink-700" />
+        ? <div key={`s${i}`} role="separator" className="my-1 h-px bg-ink-200 dark:bg-ink-700" />
         : (
           <button key={it.label} role="menuitem" disabled={it.disabled}
             onClick={() => { onClose(); it.onSelect(); }}
-            className={`flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left outline-none transition-colors disabled:opacity-35 sm:h-8 ${it.danger ? 'text-red-300 hover:bg-red-500/15 focus:bg-red-500/15' : 'hover:bg-ink-700 focus:bg-ink-700'}`}>
+            className={`flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left outline-none transition-colors disabled:opacity-35 sm:h-8 ${it.danger ? 'text-red-600 dark:text-red-300 hover:bg-red-500/15 focus:bg-red-500/15' : 'hover:bg-ink-100 focus:bg-ink-100 dark:hover:bg-ink-700 dark:focus:bg-ink-700'}`}>
             <span className="grid w-4 place-items-center text-ink-400">{it.icon}</span>
             <span className="flex-1">{it.label}</span>
             {it.shortcut && <span className="font-mono text-[10px] text-ink-500">{it.shortcut}</span>}

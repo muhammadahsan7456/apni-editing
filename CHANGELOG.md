@@ -2,6 +2,24 @@
 
 (Same as docs/CHANGELOG.md.)
 
+## Unreleased — UI/UX redesign (after 1.0.0-rc.1)
+Changed — design system
+- Neutral professional greys, semantic colour tokens (app, panel, raised, line, text, accent, selection, track colours, states) and documented z-index layers in `src/styles/index.css`; solid accent buttons (no gradients or glow), 6 px radius, slim sliders.
+- Sliders show an editable number (type a value + Enter; Escape cancels); double-click still resets.
+- New shared components: `Menu` (dropdown + context menu, keyboard and outside-click aware, viewport-clamped), `Sheet` (tablet drawer / phone bottom sheet). `Dialog` becomes a bottom sheet on phones with a sticky header, scrollable body, optional footer, focus trap and focus restore.
+Changed — screens
+- Home: compact header, Start row (open media + format presets with real sizes), recent projects with real metadata (dimensions, fps, duration, media/clip counts, last edited) and a card menu (Open, Rename, Duplicate, Back up, Delete), backup import, empty state.
+- Projects: same cards and menu, sort (last edited, newest, name), search, import backup.
+- App shell: sidebar on desktop; top bar + bottom tab bar on phones (safe-area aware).
+- Editor top bar: compact, project menu (save, shortcuts, mode, home, settings), Properties toggle on narrow tablets, icon Export on phones.
+- Editor layouts: desktop (≥1280) docked tools / preview / inspector with a resizable timeline; tablet (768–1279) tool rail with slide-over tool drawer, inspector docked from 1024 px or as a drawer; phone (<768) preview + transport + compact timeline + bottom tool bar opening bottom sheets for tools and properties.
+- Timeline: right-click / long-press / ContextMenu-key clip menu (split, duplicate, mute, select all, delete, ripple delete), readable clip labels, narrower track headers on phones, scrollable toolbar, larger trim handles on touch screens.
+- Preview transport adapts to its width (container queries); export dialog has a sticky Export footer; subtitles panel shows model status (not downloaded / ready / downloading / transcribing) and completed / failed / cancelled results, plus alignment controls.
+Fixed
+- The preview disappeared completely on phones (≤430 px) — now always visible and aspect-correct.
+- Route chunks that fail to load (seen intermittently in Firefox) are retried, then the page reloads once; a friendly error screen replaces the router's default.
+- Settings selects had no accessible names.
+
 ## 1.0.0-rc.1 — 2026-12-22 — Release candidate (includes 0.3–0.6 work)
 Added — export, projects, site (tested in Chromium + Firefox)
 - Export frame shapes: a project can be exported as 16:9, 9:16, 1:1 or 4:5 in addition to its own shape, with Fit (bars) or Fill (centre crop); resolution support is probed per shape.

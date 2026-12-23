@@ -333,8 +333,8 @@ const ClipView = memo(function ClipView({ clip, asset, pxPerSec, height, selecte
       {clip.type === 'audio' && asset?.waveform && <Waveform peaks={asset.waveform} clip={clip} duration={asset.duration} />}
       <span className="relative block truncate bg-gradient-to-b from-black/55 to-transparent px-2 pb-1 pt-0.5 font-medium [text-shadow:0_1px_2px_rgba(0,0,0,.8)]">{label}{speed}</span>
       {(clip.type === 'video' || clip.type === 'audio') && clip.muted && <VolumeX size={12} className="absolute bottom-1 left-2" />}
-      {!locked && <div onPointerDown={(e) => startDrag(e, 'start')} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize bg-white/0 hover:bg-white/40" aria-hidden />}
-      {!locked && <div onPointerDown={(e) => startDrag(e, 'end')} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize bg-white/0 hover:bg-white/40" aria-hidden />}
+      {!locked && <div onPointerDown={(e) => startDrag(e, 'start')} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize pointer-coarse:w-4 bg-white/0 hover:bg-white/40" aria-hidden />}
+      {!locked && <div onPointerDown={(e) => startDrag(e, 'end')} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize pointer-coarse:w-4 bg-white/0 hover:bg-white/40" aria-hidden />}
     </div>
   );
 });

@@ -1,3 +1,23 @@
+# QA Report — UI/UX redesign (2026-12-23, after 1.0.0-rc.1)
+
+| Check | Result |
+|---|---|
+| `npm ci` | ✅ |
+| `npm run typecheck` / `npm run lint` | ✅ 0 errors / 0 warnings |
+| `npm test` (Vitest) | ✅ 51/51 |
+| `npm run build`, `npm audit` | ✅, 0 vulnerabilities |
+| Playwright full suite (Chromium desktop 1440×900, Chromium mobile emulation, Firefox desktop) incl. 60 MB perf test | ✅ 117 passed, 0 failed |
+| Responsive suite (`tests/e2e/responsive.spec.ts`) at 320×568, 375×812, 430×932, 768×1024, 1024×768, 1366×768, 1440×900, 1920×1080 | ✅ in Chromium (mobile emulation, touch on <1024) and Firefox |
+| Perf alone (Chromium) | import 61 MB 1.0 s · 10 splits 2.4 s · 10 undos 0.5 s · 720p export of 60 s 1080p 43.5 s (rc.1: 43.2 s) · heap 11–15 MB |
+
+Responsive assertions per viewport: no horizontal overflow (document and body), preview visible with 16:9 ratio, Play/Export/Undo/Split inside the viewport, Play ≥ 40 px on touch layouts, play/pause advances time, Media/Subtitles/Text panels open, inspector opens and a slider takes a typed value, clip context menu fits, export dialog fits with its Close and Export MP4 visible and 9:16 selectable, shortcuts dialog from the project menu, Settings page, delete-confirmation dialog from a project card menu, no console errors. Plus a phone touch-drag test (pointerType touch) that moves a clip and checks the saved project.
+
+Found and fixed: preview collapsed to 0 px on phones; `.field` style lost during the token refactor (caught in screenshots); intermittent Firefox lazy-chunk load failure now retried; unlabelled Settings selects.
+
+Not tested here: real phones/tablets (emulation only), Safari/iOS, Windows Chrome/Edge, screen readers.
+
+---
+
 # QA Report — v1.0.0-rc.1 (2026-12-22)
 
 Environment: Linux arm64 sandbox, Chromium 161 + Firefox 162 headless (Playwright), Pixel 7 emulation. Not available here: Windows Chrome/Edge, Safari, real phones.

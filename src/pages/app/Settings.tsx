@@ -19,14 +19,14 @@ export default function Settings() {
       <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Settings</h1>
       <Card title="Appearance">
         <Row label="Theme" hint="The editing workspace always uses the dark theme.">
-          <select className="field w-40" value={s.theme} onChange={(e) => s.setTheme(e.target.value as Theme)}>
+          <select aria-label="Theme" className="field w-36 shrink-0" value={s.theme} onChange={(e) => s.setTheme(e.target.value as Theme)}>
             <option value="dark">Dark</option><option value="light">Light</option><option value="system">System</option>
           </select>
         </Row>
       </Card>
       <Card title="Editor">
         <Row label="Editor mode" hint="Beginner shows the essentials. Advanced adds crop, exposure, blur, extra tracks and precise values.">
-          <select className="field w-40" value={s.mode} onChange={(e) => s.setMode(e.target.value as 'beginner' | 'advanced')}>
+          <select aria-label="Editor mode" className="field w-36 shrink-0" value={s.mode} onChange={(e) => s.setMode(e.target.value as 'beginner' | 'advanced')}>
             <option value="beginner">Beginner</option><option value="advanced">Advanced</option>
           </select>
         </Row>
@@ -34,7 +34,7 @@ export default function Settings() {
           <input type="checkbox" className="h-5 w-5 accent-ember-500" checked={s.autosave} onChange={(e) => s.setAutosave(e.target.checked)} aria-label="Autosave" />
         </Row>
         <Row label="Default export quality">
-          <select className="field w-40" value={s.defaultExport} onChange={(e) => s.setDefaultExport(e.target.value as '720p' | '1080p')}>
+          <select aria-label="Default export quality" className="field w-36 shrink-0" value={s.defaultExport} onChange={(e) => s.setDefaultExport(e.target.value as '720p' | '1080p')}>
             <option value="720p">720p</option><option value="1080p">1080p</option>
           </select>
         </Row>
