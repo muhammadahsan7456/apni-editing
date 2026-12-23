@@ -1,4 +1,5 @@
 /** Deployed site: every route opens directly and after refresh, assets load, editor survives a reload. */
+// 407 = the test machine's proxy asking for its login (Firefox), not the site.
 import { test, expect } from '@playwright/test';
 
 const ROUTES: [string, RegExp][] = [
@@ -8,7 +9,7 @@ const ROUTES: [string, RegExp][] = [
 
 test('routes open directly and after refresh', async ({ page }) => {
   const bad: string[] = [];
-  page.on('response', (r) => { if (r.status() >= 400) bad.push(`${r.status()} ${r.url()}`); });
+  page.on('response', (r) => { if (r.status() >= 400 && r.status() !== 407) bad.push(`${r.status()} ${r.url()}`); });
   for (const [r, re] of ROUTES) {
     const res = await page.goto(r);
     expect(res?.status(), r).toBeLessThan(400);

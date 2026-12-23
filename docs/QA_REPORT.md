@@ -1,3 +1,25 @@
+# QA Report — Master Development Mission (2026-12-24)
+
+Environment: Linux arm64 sandbox; Playwright Chromium (desktop 1440×900 and Pixel 7 emulation) and Firefox (no WebGL2 → CPU colour path); ffmpeg/ffprobe for output checks. Live checks against https://apni-editing.vercel.app through the machine's proxy (`playwright.live.config.ts`).
+**NOT TESTED:** Windows Chrome/Edge, macOS, Safari/iOS, real phones/tablets, screen readers, 4K export on real GPUs, files above 1 GB. See docs/TESTING_GUIDE.md for the Windows checklist.
+
+| Check | Result |
+|---|---|
+| typecheck / lint (oxlint) | ✅ 0 errors, 0 warnings |
+| Unit (Vitest) | ✅ 94/94 |
+| Build | ✅ |
+| E2E full suite (Chromium desktop, mobile emulation, Firefox) without the 60 MB file | ✅ 166 tests: 165 passed in the full run (the job hit the 20-min limit on the last test), that last file re-run separately ✅ |
+| Perf (60 MB / 60 s 1080p) | ✅ import 1.1 s · 10 splits 2.9 s · 10 undos 0.56 s · 720p export 45 s (AVC + Opus, 20.8 MB) · JS heap 10–16 MB |
+| Perf (84-clip timeline) | ✅ select all 62 ms · delete 98 ms · undo 486 ms (alone); ≤ 2.4 s with 3 browsers in parallel |
+| Live after each merge | ✅ Phase 1: 124/124 incl. real model download (Chromium 54 s, Firefox 38 s) · Phase 2–3 · Phase 4: 20/20 · Phase 5: 8/8 · Phase 6–7: 12/12 · Phase 8–10: 12/12 · Phase 11–14: 14/14 (Chromium + Firefox) |
+| Security headers live | ✅ CSP, nosniff, X-Frame-Options DENY, Referrer-Policy, Permissions-Policy, COOP, HSTS; hashed assets `immutable`, HTML revalidated |
+
+Output checks performed on real MP4s: dimensions (incl. custom 21:9 → 1680×720), frame rate (25/1), audio bitrate (128 kbps), A/V duration match, brightness keyframes, grayscale/glow, colour workspace, masks, chroma key, karaoke caption pixels, uploaded font width, ducking (−12 dB ±), EQ level change, loudness normalisation (−18 dB ±1), detached audio frequency.
+
+Bugs found and fixed during the mission: deep links returned 404 on Vercel (rewrite); assets not cached; no security headers; save failures had no retry; duplicate phone sheet titles; stale "Auto subtitles coming soon" note in the Text tool; Firefox preview timing race in tests (polling); preview created a video element for every clip at once (now only near the playhead), which made undo slow on long timelines; live-test proxy authentication.
+
+---
+
 # QA Report — UI/UX redesign (2026-12-23, after 1.0.0-rc.1)
 
 | Check | Result |

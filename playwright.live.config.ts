@@ -5,8 +5,12 @@
  */
 import { defineConfig, devices } from '@playwright/test';
 
-const server = process.env.HTTPS_PROXY || process.env.https_proxy;
-const proxy = server ? { server, bypass: '127.0.0.1,localhost' } : undefined;
+const raw = process.env.HTTPS_PROXY || process.env.https_proxy;
+// Playwright wants proxy credentials separately, not inside the URL
+const proxy = raw ? (() => {
+  const u = new URL(raw);
+  return { server: `${u.protocol}//${u.host}`, username: decodeURIComponent(u.username) || undefined, password: decodeURIComponent(u.password) || undefined, bypass: '127.0.0.1,localhost' };
+})() : undefined;
 
 export default defineConfig({
   testDir: 'tests',
