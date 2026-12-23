@@ -35,3 +35,4 @@ tests/e2e-output-*.mp4
 coverage/
 tests/fixtures/large/
 tests/fixtures/models/
+.mission-lock

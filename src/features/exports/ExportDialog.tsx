@@ -62,7 +62,8 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     } finally { cancelRef.current = null; }
   };
 
-  const close = () => { if (state.kind === 'running') return; setState({ kind: 'idle' }); onClose(); };
+  const reset = () => { if (state.kind === 'done') URL.revokeObjectURL(state.url); setState({ kind: 'idle' }); };
+  const close = () => { if (state.kind === 'running') return; reset(); onClose(); };
   const phaseLabel = state.kind === 'running' ? { preparing: 'Preparing media…', audio: 'Mixing audio…', video: 'Rendering video…', finalizing: 'Finishing file…' }[state.p.phase] : '';
   const pct = state.kind === 'running' ? (state.p.phase === 'video' ? 5 + state.p.value * 93 : state.p.phase === 'audio' ? state.p.value * 5 : state.p.phase === 'finalizing' ? 99 : 0) : 0;
 
@@ -167,12 +168,16 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
           <p className="text-xs text-ink-400">{formatBytes(state.size)} · {state.codecs} · rendered in {state.secs.toFixed(1)}s</p>
           <video src={state.url} controls className="mx-auto max-h-56 rounded-lg bg-black" />
           <a href={state.url} download={safeFileName(project.name, 'mp4')} className="btn-primary h-10 w-full text-sm"><Download size={16} /> Download MP4</a>
-          <button className="text-xs text-ink-400 hover:text-white" onClick={() => setState({ kind: 'idle' })}>Export again</button>
+          <button className="text-xs text-ink-400 hover:text-white" onClick={reset}>Export again</button>
         </div>
       ) : (
         <div className="space-y-4">
           <div className="flex gap-2 rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm"><AlertTriangle size={16} className="mt-0.5 shrink-0 text-red-400" /> {state.message}</div>
-          <Button className="w-full" onClick={() => setState({ kind: 'idle' })}>Back</Button>
+          <p className="text-xs text-ink-400">Your project is not affected. Try again, or pick a lower resolution, the other video codec, or close other tabs to free memory.</p>
+          <div className="grid grid-cols-2 gap-2">
+            <Button onClick={() => setState({ kind: 'idle' })}>Change settings</Button>
+            <Button variant="primary" onClick={run}>Try again</Button>
+          </div>
         </div>
       )}
     </Dialog>

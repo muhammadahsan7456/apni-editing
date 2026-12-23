@@ -24,13 +24,18 @@ function lazy<T extends ComponentType<object>>(load: () => Promise<{ default: T 
 
 function RouteError() {
   const err = useRouteError();
-  const msg = err instanceof Error ? err.message : 'Something went wrong.';
-  const chunk = /dynamically imported module|Importing a module script failed|Failed to fetch/i.test(msg);
+  const msg = err instanceof Error ? err.message : typeof err === 'object' && err && 'statusText' in err ? String((err as { statusText: string }).statusText) : 'Something went wrong.';
+  const chunk = /dynamically imported module|Importing a module script failed|Failed to fetch|error loading dynamically/i.test(msg);
+  if (err instanceof Error) console.error(err);
   return (
-    <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 px-6 text-center">
+    <div role="alert" className="flex min-h-[60vh] flex-col items-center justify-center gap-3 px-6 text-center">
       <p className="text-base font-semibold">{chunk ? 'Part of the app could not be loaded' : 'Something went wrong'}</p>
-      <p className="max-w-md text-sm text-ink-500">{chunk ? 'Check that the app is still running and reload. Your projects are safe in this browser.' : msg}</p>
-      <button className="btn-primary h-9 px-4 text-sm" onClick={() => location.reload()}>Reload</button>
+      <p className="max-w-md text-sm text-ink-500">{chunk ? 'Check your connection and reload. A new version may have been published.' : 'The screen hit an unexpected error.'} Your projects are stored in this browser and autosave keeps your latest edits.</p>
+      {!chunk && <p className="max-w-md break-words font-mono text-[11px] text-ink-500">{msg}</p>}
+      <div className="flex gap-2">
+        <button className="btn-primary h-9 px-4 text-sm" onClick={() => location.reload()}>Reload</button>
+        <a className="btn-secondary h-9 px-4 text-sm" href="/app">Back to projects</a>
+      </div>
     </div>
   );
 }

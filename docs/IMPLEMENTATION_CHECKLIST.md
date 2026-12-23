@@ -1,0 +1,37 @@
+# Implementation checklist — Master Development Mission (started 2026-12-23)
+
+Phase 0 audit of the code at `3ec6fa1` (main). Branch for work: `dev`; verified milestones are merged into `main` (Vercel deploys `main`).
+
+## Architecture (verified)
+React 19 + TypeScript + Vite 7 + Tailwind v4 · Zustand stores (`editorStore` with history, `settingsStore`, `workspaceStore`) · IndexedDB via `idb` (projects + media blobs, `services/storage.ts`) · Mediabunny/WebCodecs decode/encode · workers: `export.worker.ts`, `transcribe.worker.ts` (Whisper base via @huggingface/transformers, ORT wasm bundled locally), `analysis.worker.ts` (silence/scene) · WebGL2 colour pipeline with CPU fallback (`engine/color.ts`) · Playwright (Chromium desktop, Pixel 7 emulation, Firefox) + Vitest. 8 runtime deps, all used; no paid services.
+
+## Status legend
+✅ done & tested · 🟡 partial · ⛔ missing · 🧪 needs research (browser limits)
+
+| Area | Status | Notes |
+|---|---|---|
+| SPA routing on Vercel | ✅ | `vercel.json` rewrite (3ec6fa1), live-verified |
+| Asset caching / security headers | 🟡→ Phase 1 | max-age=0 on hashed assets; no nosniff/frame protection |
+| Error handling | 🟡→ Phase 1 | route error screens, import/export messages, quota message; no save retry, no leave-warning, export error had no retry |
+| Mobile sheet duplicate title | ⛔→ Phase 1 | |
+| Timeline: split, duplicate, delete, ripple delete, move, trim, multi-select, snapping, track lock/hide/mute/solo, track reorder, close gaps, context menu, zoom | ✅ | |
+| Timeline: ripple *editing* (trim/insert shifts later clips), track rename UI, clip grouping, fit-to-project, snapping toggle UI exists?, frame stepping | 🟡/⛔ | Phase 2 |
+| Keyframes x/y/scale/angle/opacity with 4 eases; volume automation | ✅ | Bezier, effect-property keyframes ⛔ (Phase 3) |
+| Speed 0.25–4× + pitch preserve | ✅ | reverse, speed ramps ⛔ (Phase 3, 🧪 reverse needs frame cache) |
+| Transitions fade/dissolve/slide×4/wipe/zoom | ✅ | blur transition ⛔ |
+| Effects: brightness, contrast, saturation, exposure, blur, sharpen, vignette, filters/looks, copy/paste grade | ✅ | glow, effect stack ordering, enable/disable per effect, search ⛔ (Phase 4) |
+| Colour: temp, tint, highlights, shadows, RGB gains, curves, LUT .cube | ✅ | whites/blacks, vibrance, HSL, wheels, before/after ⛔ (Phase 5) |
+| Audio: waveform, volume, fades, automation, mute/solo | ✅ | EQ, ducking, noise reduction, extract/replace audio ⛔ (Phase 6) |
+| Subtitles: consent, local Whisper, edit, shift, styles, SRT in/out, burn-in | ✅ | fonts list, word highlight/karaoke (needs word timestamps), multiple subtitle tracks, offline/interrupted download UX 🟡 (Phase 7) |
+| Smart tools: silence + scene detection | ✅ | smart reframe/background removal 🧪 (Phase 8) |
+| Text: fonts, weight, outline, shadow, bg, animation; stickers | ✅ | font upload, letter/line spacing, lower-third presets, shapes ⛔ (Phase 9) |
+| Crop, transform, PiP via overlay tracks | ✅ | masks, chroma key ⛔ (Phase 10) |
+| Export: 720p–4K, 16:9/9:16/1:1/4:5 fit/fill, fps, quality, bitrate, codec probe, cancel | ✅ | custom aspect, filename field, queue ⛔ (Phase 11); AAC only where encoder exists (Linux Chromium: Opus) |
+| Projects: autosave, rename, duplicate, delete confirm, .apni backup/restore, storage meter | ✅ | undo persistence, crash recovery screen, templates, clear unused media UI 🟡 (Phase 12) |
+| Responsive (8 viewports) | ✅ | add 1280×720 (Phase 13) |
+| Performance | ✅ baseline | proxy editing / preview quality ⛔ (Phase 14) |
+
+## Known bugs / debt
+- None open at High/Critical after the live audit (2026-12-23).
+- Firefox in the test sandbox has no WebGL2 (CPU colour path is used and tested).
+- Undo history is memory-only; model revision not hash-pinned.

@@ -85,7 +85,7 @@ function MediaTab({ kind }: { kind: 'video' | 'audio' }) {
       className={`min-h-full rounded-lg ${drag ? 'outline-2 outline-dashed outline-ember-500' : ''}`}
     >
       <div className="mb-3 flex items-baseline justify-between">
-        <h2 className="text-sm font-semibold text-ink-100">{kind === 'video' ? 'Media' : 'Audio & music'}</h2>
+        <h2 className="panel-title text-sm font-semibold text-ink-100">{kind === 'video' ? 'Media' : 'Audio & music'}</h2>
         {!!assets.length && <span className="text-[11px] tabular-nums text-ink-500">{assets.length} item{assets.length > 1 ? 's' : ''}</span>}
       </div>
       <button disabled={!!busy} onClick={() => input.current?.click()}
@@ -149,7 +149,7 @@ function TextTab() {
   const engine = useEngine();
   return (
     <div>
-      <h2 className="mb-3 text-sm font-semibold text-ink-100">Text</h2>
+      <h2 className="panel-title mb-3 text-sm font-semibold text-ink-100">Text</h2>
       <p className="mb-3 text-xs text-ink-500">Added at the playhead. Edit the words and style on the right.</p>
       <div className="grid grid-cols-2 gap-2">
         {TEXT_PRESETS.map((t) => (
@@ -185,7 +185,7 @@ function FiltersTab() {
   if (!clip) return <Hint title="Filters" text="Select a video or image clip on the timeline to apply a look." />;
   return (
     <div>
-      <h2 className="mb-3 text-sm font-semibold text-ink-100">Filters</h2>
+      <h2 className="panel-title mb-3 text-sm font-semibold text-ink-100">Filters</h2>
       <div className="grid grid-cols-2 gap-2">
         {FILTERS.map((f) => (
           <button key={f} onClick={() => apply((p) => updateClip<VisualClip>(p, clip.id, { adjustments: { ...clip.adjustments, filter: f } }))}
@@ -212,7 +212,7 @@ function EffectsTab() {
   const visual = clip.type === 'video' || clip.type === 'image' ? clip as VisualClip : null;
   return (
     <div className="space-y-5">
-      <h2 className="text-sm font-semibold text-ink-100">Effects</h2>
+      <h2 className="panel-title text-sm font-semibold text-ink-100">Effects</h2>
       {timed && (
         <div>
           <p className="label">Speed</p>
@@ -269,7 +269,7 @@ function StickersTab() {
   };
   return (
     <div>
-      <h2 className="mb-1 text-sm font-semibold text-ink-100">Stickers</h2>
+      <h2 className="panel-title mb-1 text-sm font-semibold text-ink-100">Stickers</h2>
       <p className="mb-3 text-xs text-ink-500">Added on the Overlay track at the playhead. Resize, rotate and animate them on the right.</p>
       <div className="grid grid-cols-3 gap-2">
         {STICKERS.map((st) => (
@@ -319,7 +319,7 @@ function SmartTab() {
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-sm font-semibold text-ink-100">Smart tools</h2>
+        <h2 className="panel-title text-sm font-semibold text-ink-100">Smart tools</h2>
         <p className="mt-1 text-xs text-ink-500">Runs on your device. Nothing is uploaded.</p>
       </div>
       {!clip ? <p className="rounded-lg bg-ink-850 p-4 text-center text-xs text-ink-400">Select a video or audio clip to analyse it.</p> : (
@@ -379,7 +379,7 @@ function SmartTab() {
 function Hint({ title, text }: { title: string; text: string }) {
   return (
     <div>
-      <h2 className="mb-3 text-sm font-semibold text-ink-100">{title}</h2>
+      <h2 className="panel-title mb-3 text-sm font-semibold text-ink-100">{title}</h2>
       <p className="rounded-lg bg-ink-850 p-4 text-center text-xs text-ink-400">{text}</p>
     </div>
   );

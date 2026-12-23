@@ -118,7 +118,7 @@ export function SubtitlesPanel() {
   return (
     <div className="space-y-4">
       <div>
-        <h2 className="text-sm font-semibold text-ink-100">Subtitles</h2>
+        <h2 className="panel-title text-sm font-semibold text-ink-100">Subtitles</h2>
         <p className="mt-1 flex items-center gap-1 text-xs text-ink-500"><ShieldCheck size={12} className="text-lagoon-400" /> Speech is recognised on your device. Audio is never uploaded.</p>
       </div>
 

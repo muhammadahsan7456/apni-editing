@@ -29,7 +29,7 @@ export function Sheet({ open, side, title, onClose, children, className = '' }: 
         <h2 className="text-[13px] font-semibold text-ink-100">{title}</h2>
         <button onClick={onClose} aria-label={`Close ${title}`} className="grid h-9 w-9 place-items-center rounded-md text-ink-400 hover:bg-ink-800 hover:text-white"><X size={17} /></button>
       </header>
-      <div className="min-h-0 flex-1">{children}</div>
+      <div className="in-sheet min-h-0 flex-1">{children}</div>
     </section>
   );
 }

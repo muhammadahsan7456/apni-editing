@@ -115,3 +115,6 @@
 .apni-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-accent) 55%, transparent); }
 .apni-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-accent) 55%, transparent); }
 @media (pointer: coarse) { .apni-range { height: 28px; } .apni-range::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8px; } .apni-range::-moz-range-thumb { width: 20px; height: 20px; } }
+
+/* A sheet already shows the panel name in its header. */
+.in-sheet .panel-title { display: none; }

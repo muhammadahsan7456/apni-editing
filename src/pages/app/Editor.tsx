@@ -67,8 +67,24 @@ export default function EditorPage() {
       else useEditor.getState().setSaveStatus('unsaved');
     } catch (e) {
       useEditor.getState().setSaveStatus('error');
-      toast.error(e instanceof Error && e.name === 'QuotaExceededError' ? 'Browser storage is full. Delete old projects in Settings.' : 'Could not save the project.');
+      const full = e instanceof Error && e.name === 'QuotaExceededError';
+      toast.error(full ? 'Browser storage is full, so the latest changes are not saved. Free space (Settings or delete old projects), then retry.' : 'Could not save the project. Your changes are still open here.', { label: 'Retry save', run: () => window.dispatchEvent(new Event('apni:retry-save')) });
     }
+  }, []);
+  useEffect(() => {
+    const retry = () => { void save(); };
+    window.addEventListener('apni:retry-save', retry);
+    return () => window.removeEventListener('apni:retry-save', retry);
+  }, [save]);
+
+  // never lose work silently: warn before leaving while changes are not stored
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      const st = useEditor.getState().saveStatus;
+      if (st === 'unsaved' || st === 'saving' || st === 'error') { e.preventDefault(); e.returnValue = ''; }
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, []);
 
   // autosave (debounced) + save on tab hide
