@@ -14,6 +14,12 @@
 - **Edit-point navigation**: `↑`/`↓` jump to the previous/next clip edge, `End` to the project end; `N` toggles snapping.
 - Dragged clips and trims land exactly on frame boundaries when not snapped.
 
+### Phase 3 — keyframes and motion
+- **Bezier easing**: keyframes can use Smooth, Snappy and Overshoot curves (CSS-style cubic-bezier) next to Linear / Ease in / Ease out / Ease in-out.
+- **Effect keyframes** for video and image clips: Brightness, Contrast, Saturation and Blur can be animated in the Animate tab; preview and export use the same renderer.
+- **Speed ramp** (Edit → Speed → Speed ramp…): turns a clip into 3–10 grouped segments whose speeds step from one value to another along a linear or smooth curve; later clips shift so nothing overlaps; undo restores the original clip. Works for video and audio clips with the existing pitch-preserving speed engine.
+- Reverse playback is not added yet: see docs/KNOWN_LIMITATIONS.md.
+
 ## UI/UX redesign (after 1.0.0-rc.1)
 Changed — design system
 - Neutral professional greys, semantic colour tokens (app, panel, raised, line, text, accent, selection, track colours, states) and documented z-index layers in `src/styles/index.css`; solid accent buttons (no gradients or glow), 6 px radius, slim sliders.

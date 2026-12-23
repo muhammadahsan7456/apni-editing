@@ -16,8 +16,8 @@ React 19 + TypeScript + Vite 7 + Tailwind v4 · Zustand stores (`editorStore` wi
 | Mobile sheet duplicate title | ✅ | Phase 1 |
 | Timeline: split, duplicate, delete, ripple delete, move, trim, multi-select, snapping, track lock/hide/mute/solo, track reorder, close gaps, context menu, zoom | ✅ | |
 | Timeline: ripple editing, track rename + track menu, clip groups, edit-point navigation, frame-accurate drops | ✅ | Phase 2 (fit-to-project, zoom, snapping toggle and frame stepping already existed) |
-| Keyframes x/y/scale/angle/opacity with 4 eases; volume automation | ✅ | Bezier, effect-property keyframes ⛔ (Phase 3) |
-| Speed 0.25–4× + pitch preserve | ✅ | reverse, speed ramps ⛔ (Phase 3, 🧪 reverse needs frame cache) |
+| Keyframes x/y/scale/angle/opacity + brightness/contrast/saturation/blur, 7 eases incl. bezier; volume automation | ✅ | Phase 3 |
+| Speed 0.25–4× + pitch preserve, speed ramps | ✅ | reverse 🧪 (see KNOWN_LIMITATIONS) |
 | Transitions fade/dissolve/slide×4/wipe/zoom | ✅ | blur transition ⛔ |
 | Effects: brightness, contrast, saturation, exposure, blur, sharpen, vignette, filters/looks, copy/paste grade | ✅ | glow, effect stack ordering, enable/disable per effect, search ⛔ (Phase 4) |
 | Colour: temp, tint, highlights, shadows, RGB gains, curves, LUT .cube | ✅ | whites/blacks, vibrance, HSL, wheels, before/after ⛔ (Phase 5) |

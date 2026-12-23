@@ -1,9 +1,38 @@
 /**
  * Keyframe interpolation and transition maths. Pure functions shared by preview and export.
  */
-import type { AnimProp, Ease, Keyframe, Keyframes, Transition, TextClip, VisualClip } from '../types/project';
+import type { Adjustments, AnimProp, Ease, EffectAnimProp, Keyframe, Keyframes, Transition, TextClip, VisualClip } from '../types/project';
 
-export const ANIM_PROPS: AnimProp[] = ['x', 'y', 'scale', 'angle', 'opacity'];
+export const ANIM_PROPS: AnimProp[] = ['x', 'y', 'scale', 'angle', 'opacity', 'brightness', 'contrast', 'saturation', 'blur'];
+export const EFFECT_PROPS: EffectAnimProp[] = ['brightness', 'contrast', 'saturation', 'blur'];
+
+/** Cubic-bezier control points (x1, y1, x2, y2), as in CSS cubic-bezier(). */
+export const BEZIERS: Partial<Record<Ease, [number, number, number, number]>> = {
+  snappy: [0.2, 0.9, 0.3, 1],
+  smooth: [0.45, 0, 0.55, 1],
+  overshoot: [0.34, 1.56, 0.64, 1],
+};
+
+/** y of a CSS-style cubic-bezier at progress x (x solved with Newton steps, bisection fallback). */
+export function cubicBezier(x1: number, y1: number, x2: number, y2: number, x: number): number {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const bx = (t: number) => 3 * x1 * t * (1 - t) ** 2 + 3 * x2 * t * t * (1 - t) + t ** 3;
+  const by = (t: number) => 3 * y1 * t * (1 - t) ** 2 + 3 * y2 * t * t * (1 - t) + t ** 3;
+  const dx = (t: number) => 3 * x1 * (1 - t) ** 2 + 6 * (x2 - x1) * t * (1 - t) + 3 * (1 - x2) * t * t;
+  let t = x;
+  for (let i = 0; i < 8; i++) {
+    const err = bx(t) - x;
+    if (Math.abs(err) < 1e-6) return by(t);
+    const d = dx(t);
+    if (Math.abs(d) < 1e-6) break;
+    t -= err / d;
+  }
+  let lo = 0, hi = 1;
+  t = x;
+  for (let i = 0; i < 40; i++) { const v = bx(t); if (Math.abs(v - x) < 1e-6) break; if (v < x) lo = t; else hi = t; t = (lo + hi) / 2; }
+  return by(t);
+}
 
 export function ease(e: Ease, p: number): number {
   const x = Math.min(1, Math.max(0, p));
@@ -11,7 +40,10 @@ export function ease(e: Ease, p: number): number {
     case 'ease-in': return x * x * x;
     case 'ease-out': return 1 - Math.pow(1 - x, 3);
     case 'ease-in-out': return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
-    default: return x;
+    default: {
+      const bz = BEZIERS[e];
+      return bz ? cubicBezier(bz[0], bz[1], bz[2], bz[3], x) : x;
+    }
   }
 }
 
@@ -74,6 +106,20 @@ export function visualState(clip: VisualClip, local: number) {
     scale: valueAt(k.scale, local, tf.scale),
     angle: valueAt(k.angle, local, tf.angle),
     opacity: valueAt(k.opacity, local, tf.opacity),
+  };
+}
+
+/** Clip adjustments with keyframed effect properties resolved at local time t. */
+export function animatedAdjustments(clip: VisualClip, local: number): Adjustments {
+  const k = clip.keyframes;
+  if (!k || !EFFECT_PROPS.some((p) => k[p]?.length)) return clip.adjustments;
+  const a = clip.adjustments;
+  return {
+    ...a,
+    brightness: valueAt(k.brightness, local, a.brightness),
+    contrast: valueAt(k.contrast, local, a.contrast),
+    saturation: valueAt(k.saturation, local, a.saturation),
+    blur: Math.max(0, valueAt(k.blur, local, a.blur)),
   };
 }
 

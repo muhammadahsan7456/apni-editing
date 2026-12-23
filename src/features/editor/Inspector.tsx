@@ -6,8 +6,8 @@ import type {
 } from '../../types/project';
 import { useEditor, useProject } from '../../stores/editorStore';
 import { useSettings } from '../../stores/settingsStore';
-import { addCrossDissolve, clipDuration, defaultAdjustments, defaultTransform, findClip, identityCurves, setSpeed, updateClip } from '../../engine/timeline';
-import { keyframeAt, removeKeyframe, setKeyframe, valueAt } from '../../engine/animation';
+import { addCrossDissolve, clipDuration, defaultAdjustments, defaultTransform, findClip, identityCurves, setSpeed, speedRamp, updateClip } from '../../engine/timeline';
+import { ease, keyframeAt, removeKeyframe, setKeyframe, valueAt } from '../../engine/animation';
 import { Slider } from '../../components/ui/Slider';
 import { Tabs } from '../../components/ui/Tabs';
 import { sanitizeText, formatTime } from '../../utils/format';
@@ -120,6 +120,7 @@ function VisualEdit({ clip }: { clip: VisualClip }) {
           <label className="flex items-center justify-between text-xs text-ink-300">Keep audio pitch
             <input type="checkbox" checked={clip.preservePitch !== false} onChange={(e) => apply((p) => updateClip<VideoClip>(p, clip.id, { preservePitch: e.target.checked }))} />
           </label>
+          <SpeedRampTool clip={clip} />
         </Section>
       )}
       {clip.type === 'image' && (
@@ -258,7 +259,8 @@ function LooksSection({ clip }: { clip: VisualClip }) {
 
 /* ---------------------------------------------------------------- animate */
 
-const EASES: Ease[] = ['linear', 'ease-in', 'ease-out', 'ease-in-out'];
+const EASES: Ease[] = ['linear', 'ease-in', 'ease-out', 'ease-in-out', 'smooth', 'snappy', 'overshoot'];
+const EASE_LABEL: Record<Ease, string> = { linear: 'Linear', 'ease-in': 'Ease in', 'ease-out': 'Ease out', 'ease-in-out': 'Ease in-out', smooth: 'Smooth (bezier)', snappy: 'Snappy (bezier)', overshoot: 'Overshoot (bezier)' };
 const TRANSITIONS: { id: TransitionType; label: string }[] = [
   { id: 'fade', label: 'Fade' }, { id: 'dissolve', label: 'Dissolve' }, { id: 'slide-left', label: 'Slide ←' }, { id: 'slide-right', label: 'Slide →' },
   { id: 'slide-up', label: 'Slide ↑' }, { id: 'slide-down', label: 'Slide ↓' }, { id: 'wipe', label: 'Wipe' }, { id: 'zoom', label: 'Zoom' },
@@ -281,12 +283,17 @@ function propSpecs(clip: VisualClip | TextClip): PropSpec[] {
     { prop: 'scale', label: 'Scale', min: 0.05, max: 4, step: 0.01, base: t.scale, fmt: (v) => `${Math.round(v * 100)}%` },
     { prop: 'angle', label: 'Rotation', min: -180, max: 180, step: 0.5, base: t.angle, fmt: (v) => `${Math.round(v)}°` },
     { prop: 'opacity', label: 'Opacity', min: 0, max: 1, step: 0.01, base: t.opacity, fmt: (v) => `${Math.round(v * 100)}%` },
+    { prop: 'brightness', label: 'Brightness', min: -100, max: 100, step: 1, base: clip.adjustments.brightness, fmt: (v) => `${Math.round(v)}` },
+    { prop: 'contrast', label: 'Contrast', min: -100, max: 100, step: 1, base: clip.adjustments.contrast, fmt: (v) => `${Math.round(v)}` },
+    { prop: 'saturation', label: 'Saturation', min: -100, max: 100, step: 1, base: clip.adjustments.saturation, fmt: (v) => `${Math.round(v)}` },
+    { prop: 'blur', label: 'Blur', min: 0, max: 20, step: 0.5, base: clip.adjustments.blur, fmt: (v) => `${v.toFixed(1)}px` },
   ];
 }
 
 /** Write a static (non-keyframed) value back to the clip's own property. */
 function baseUpdate(clip: VisualClip | TextClip, prop: AnimProp, v: number): Partial<Clip> {
   if (clip.type === 'text') return { [prop]: v } as Partial<TextClip>;
+  if (prop === 'brightness' || prop === 'contrast' || prop === 'saturation' || prop === 'blur') return { adjustments: { ...clip.adjustments, [prop]: v } } as Partial<VisualClip>;
   return { transform: { ...clip.transform, [prop]: v } } as Partial<VisualClip>;
 }
 
@@ -339,7 +346,7 @@ function AnimateProps({ clip }: { clip: VisualClip | TextClip }) {
                   <span className="text-[10px] text-ink-500">Ease out of this key</span>
                   <select aria-label={`${s.label} keyframe easing`} className="field h-7 flex-1 py-0 text-[11px]" value={kf.ease}
                     onChange={(e) => apply((p) => updateClip<Clip>(p, clip.id, setKfs(s.prop, setKeyframe(list, local, kf.v, e.target.value as Ease))))}>
-                    {EASES.map((e) => <option key={e} value={e}>{e}</option>)}
+                    {EASES.map((e) => <option key={e} value={e}>{EASE_LABEL[e]}</option>)}
                   </select>
                 </div>
               )}
@@ -392,6 +399,37 @@ function TransitionProps({ clip }: { clip: VisualClip | TextClip }) {
   );
 }
 
+function SpeedRampTool({ clip }: { clip: VideoClip | AudioClip }) {
+  const [open, setOpen] = useState(false);
+  const [from, setFrom] = useState(1);
+  const [to, setTo] = useState(0.5);
+  const [steps, setSteps] = useState(6);
+  const [curve, setCurve] = useState<'linear' | 'smooth'>('smooth');
+  const run = () => {
+    const st = useEditor.getState();
+    let ids: string[] = [];
+    st.apply((p) => { const r = speedRamp(p, clip.id, from, to, steps, curve === 'smooth' ? (x) => ease('ease-in-out', x) : (x) => x); ids = r.ids; return r.project; });
+    if (ids.length) { st.selectMany(ids); toast.success(`Speed ramp: ${ids.length} grouped segments from ${from}x to ${to}x.`); }
+    else toast.info('This clip is too short or on a locked track.');
+    setOpen(false);
+  };
+  if (!open) return <button className="btn-secondary w-full" onClick={() => setOpen(true)}>Speed ramp…</button>;
+  return (
+    <div className="space-y-2 rounded-md border border-ink-700 p-2" role="group" aria-label="Speed ramp">
+      <Slider label="Ramp from" value={from} min={0.25} max={4} step={0.05} format={(v) => `${v.toFixed(2)}x`} onChange={setFrom} />
+      <Slider label="Ramp to" value={to} min={0.25} max={4} step={0.05} format={(v) => `${v.toFixed(2)}x`} onChange={setTo} />
+      <div className="grid grid-cols-2 gap-2 text-xs">
+        <label className="space-y-1"><span className="text-ink-400">Steps</span>
+          <select aria-label="Ramp steps" className="field w-full" value={steps} onChange={(e) => setSteps(Number(e.target.value))}>{[3, 4, 6, 8, 10].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+        <label className="space-y-1"><span className="text-ink-400">Curve</span>
+          <select aria-label="Ramp curve" className="field w-full" value={curve} onChange={(e) => setCurve(e.target.value as 'linear' | 'smooth')}><option value="smooth">Smooth</option><option value="linear">Linear</option></select></label>
+      </div>
+      <p className="text-[10px] text-ink-500">Splits the clip into grouped segments with stepped speeds. Keyframes on this clip are removed.</p>
+      <div className="grid grid-cols-2 gap-2"><button className="btn-secondary" onClick={() => setOpen(false)}>Cancel</button><button className="btn-primary h-9 text-xs" onClick={run}>Apply ramp</button></div>
+    </div>
+  );
+}
+
 /* ---------------------------------------------------------------- audio */
 
 function AudioProps({ clip, hasAudio }: { clip: VideoClip | AudioClip; hasAudio: boolean }) {
@@ -403,6 +441,7 @@ function AudioProps({ clip, hasAudio }: { clip: VideoClip | AudioClip; hasAudio:
     <Section title="Audio">
       {clip.type === 'audio' && <>
         <Slider label="Speed" value={clip.speed} min={0.25} max={4} step={0.05} format={(v) => `${v.toFixed(2)}x`} onChange={(v) => live((p) => setSpeed(p, clip.id, v))} onCommit={commit} />
+        <SpeedRampTool clip={clip} />
         <label className="flex items-center justify-between text-xs text-ink-300">Keep pitch when speed changes
           <input type="checkbox" checked={clip.preservePitch !== false} onChange={(e) => apply((p) => updateClip<AudioClip>(p, clip.id, { preservePitch: e.target.checked }))} />
         </label>

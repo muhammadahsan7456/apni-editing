@@ -5,7 +5,7 @@
  */
 import type { Adjustments, Project, TextClip, VisualClip } from '../types/project';
 import { clipDuration, isActiveAt } from './timeline';
-import { textState, transitionFx, visualState, type TransitionFx } from './animation';
+import { animatedAdjustments, textState, transitionFx, visualState, type TransitionFx } from './animation';
 import { needsGrading, type ColorProcessor } from './color';
 
 export type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -104,9 +104,10 @@ export function drawVisualClip(ctx: Ctx2D, W: number, H: number, clip: VisualCli
   ctx.translate(W / 2 + vs.x * k + fx.dx * W, H / 2 + vs.y * k + fx.dy * H);
   ctx.rotate(((rotation + vs.angle) * Math.PI) / 180);
   if (flipH) ctx.scale(-1, 1);
-  ctx.filter = buildFilter(clip.adjustments);
-  const graded = opts.color && needsGrading(clip.adjustments)
-    ? opts.color.process(src.image as TexImageSource, src.width, src.height, sx, sy, sw, sh, Math.min(dw, sw * 2), Math.min(dh, sh * 2), clip.adjustments)
+  const adj = animatedAdjustments(clip, local);
+  ctx.filter = buildFilter(adj);
+  const graded = opts.color && needsGrading(adj)
+    ? opts.color.process(src.image as TexImageSource, src.width, src.height, sx, sy, sw, sh, Math.min(dw, sw * 2), Math.min(dh, sh * 2), adj)
     : null;
   if (graded) ctx.drawImage(graded, 0, 0, graded.width, graded.height, -dw / 2, -dh / 2, dw, dh);
   else ctx.drawImage(src.image, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);

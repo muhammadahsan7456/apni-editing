@@ -69,10 +69,13 @@ interface ClipBase {
   groupId?: string;
 }
 
-export type Ease = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out';
+/** 'snappy', 'smooth' and 'overshoot' are cubic-bezier curves (see engine/animation.ts BEZIERS). */
+export type Ease = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'snappy' | 'smooth' | 'overshoot';
 /** t = seconds from the clip start; v = value in the property's own units. */
 export interface Keyframe { t: number; v: number; ease: Ease }
-export type AnimProp = 'x' | 'y' | 'scale' | 'angle' | 'opacity';
+/** Transform properties plus effect properties (video/image clips only) that can be keyframed. */
+export type AnimProp = 'x' | 'y' | 'scale' | 'angle' | 'opacity' | 'brightness' | 'contrast' | 'saturation' | 'blur';
+export type EffectAnimProp = 'brightness' | 'contrast' | 'saturation' | 'blur';
 export type Keyframes = Partial<Record<AnimProp, Keyframe[]>>;
 
 export type TransitionType = 'fade' | 'dissolve' | 'slide-left' | 'slide-right' | 'slide-up' | 'slide-down' | 'wipe' | 'zoom';

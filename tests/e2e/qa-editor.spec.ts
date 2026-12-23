@@ -134,7 +134,7 @@ test.describe('editor QA', () => {
     await expect(videoClips(page)).toHaveCount(2);
     // reorder: select the 2nd clip and move it earlier
     await videoClips(page).nth(1).click();
-    await page.getByRole('button', { name: 'Speed' }).waitFor({ state: 'detached' }).catch(() => {});
+    await page.getByRole('button', { name: 'Speed', exact: true }).waitFor({ state: 'detached' }).catch(() => {});
     await page.getByRole('button', { name: 'Effects', exact: true }).click();
     await page.getByRole('button', { name: '2x', exact: true }).click(); // make it distinguishable
     await page.getByRole('button', { name: 'Move earlier' }).click();

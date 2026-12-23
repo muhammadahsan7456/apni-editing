@@ -1,0 +1,20 @@
+# Known limitations
+
+Honest list of what Apni Editing does not do (yet), and why. Updated as the mission progresses.
+
+## Playback and speed
+- **Reverse playback is not available.** The preview uses the browser's own video element, which cannot play backwards, and the exporter decodes forward. A correct reverse needs a reversed copy of the clip (decode every frame and re-encode in reverse order). That is planned as an explicit "Create reversed copy" action with a length limit, because it needs a lot of memory and time on ordinary laptops.
+- **Speed ramps are stepped**, not continuous: a ramp is 3–10 segments, each with its own constant speed. With 6–10 steps the change looks smooth for most footage.
+- Speed is limited to 0.25×–4×.
+
+## Browsers
+- Export needs WebCodecs (Chrome/Edge 94+, Firefox 130+ desktop). Safari is not tested.
+- Linux Chromium/Firefox encode audio as Opus; AAC is used only where the browser provides an AAC encoder (Windows/macOS Chrome/Edge usually do). Not yet verified on Windows.
+- In the test environment Firefox has no WebGL2, so colour grading runs on the CPU path there (slower, same result).
+
+## Data
+- Projects and media live in this browser's storage (IndexedDB). Clearing site data deletes them; use **Back up (.apni)** to keep a copy.
+- Undo history is kept in memory only and is lost when the page is closed.
+
+## Subtitles
+- Speech recognition runs on the device with Whisper Base (~77 MB, downloaded once after consent). Accuracy for Urdu and noisy audio is limited; there is no speaker diarisation or word-level highlighting yet.

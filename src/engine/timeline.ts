@@ -571,3 +571,44 @@ export function rippleTrim(p: Project, clipId: string, edge: 'start' | 'end', t:
     tracks: next.tracks.map((tr) => (tr.id !== f.track.id ? tr : sortClips({ ...tr, clips: tr.clips.map((c) => (c.id !== clipId && c.start >= oldEnd - 1e-6 ? { ...c, start: Math.max(0, c.start + delta) } : c)) }))),
   });
 }
+
+/**
+ * Speed ramp: replace a video/audio clip with `steps` consecutive segments whose speeds move from
+ * `from` to `to` along an ease. Each segment is a normal clip (so preview, audio pitch handling and
+ * export all use the existing speed path), and the segments are grouped so they move together.
+ * Later clips on the track shift by the change in length. Keyframes are dropped (their timing
+ * would no longer match); fades and transitions stay on the outer ends.
+ */
+export function speedRamp(p: Project, clipId: string, from: number, to: number, steps = 6, curve: (x: number) => number = (x) => x): { project: Project; ids: string[] } {
+  const f = findClip(p, clipId);
+  if (!f || f.track.locked || (f.clip.type !== 'video' && f.clip.type !== 'audio')) return { project: p, ids: [] };
+  const c = f.clip;
+  const n = Math.max(2, Math.min(12, Math.round(steps)));
+  const clampS = (v: number) => Math.min(4, Math.max(0.25, v));
+  const len = (c.out - c.in) / n;
+  if (len < MIN_CLIP) return { project: p, ids: [] };
+  const oldEnd = clipEnd(c);
+  const g = uid('grp');
+  const segs: Clip[] = [];
+  let cursor = c.start;
+  for (let i = 0; i < n; i++) {
+    const speed = Math.round(clampS(from + (to - from) * curve(n === 1 ? 1 : i / (n - 1))) * 100) / 100;
+    const seg = {
+      ...structuredClone(c), id: i === 0 ? c.id : uid('clip'), groupId: g,
+      start: cursor, in: c.in + i * len, out: c.in + (i + 1) * len, speed,
+      fadeIn: i === 0 ? c.fadeIn : 0, fadeOut: i === n - 1 ? c.fadeOut : 0, volumeKeys: undefined,
+    } as VideoClip | AudioClip;
+    if (seg.type === 'video') { seg.keyframes = {}; seg.transitionIn = i === 0 ? (c as VideoClip).transitionIn : null; seg.transitionOut = i === n - 1 ? (c as VideoClip).transitionOut : null; }
+    segs.push(seg);
+    cursor += len / speed;
+  }
+  const delta = cursor - oldEnd;
+  const project = touch({
+    ...p,
+    tracks: p.tracks.map((t) => (t.id !== f.track.id ? t : sortClips({
+      ...t,
+      clips: [...t.clips.filter((x) => x.id !== c.id).map((x) => (x.start >= oldEnd - 1e-6 ? { ...x, start: Math.max(0, x.start + delta) } : x)), ...segs],
+    }))),
+  });
+  return { project, ids: segs.map((x) => x.id) };
+}
