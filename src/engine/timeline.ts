@@ -519,3 +519,55 @@ export function moveTrack(p: Project, trackId: string, dir: -1 | 1): Project {
   return touch({ ...p, tracks });
 }
 
+
+/** Ids of every clip in the same group as `clipId` (just the clip itself when it is not grouped). */
+export function groupMembers(p: Project, clipId: string): string[] {
+  const f = findClip(p, clipId);
+  const g = f?.clip.groupId;
+  if (!f || !g) return f ? [clipId] : [];
+  return p.tracks.flatMap((t) => t.clips.filter((c) => c.groupId === g).map((c) => c.id));
+}
+
+/** Expand a selection so whole groups are included. */
+export function expandGroups(p: Project, ids: string[]): string[] {
+  const out = new Set<string>();
+  for (const id of ids) for (const m of groupMembers(p, id)) out.add(m);
+  return [...out];
+}
+
+/** Put two or more clips (not on locked tracks) into one new group. Returns the project unchanged when fewer than two qualify. */
+export function groupClips(p: Project, ids: string[]): Project {
+  const set = new Set(expandGroups(p, ids).filter((id) => !isClipLocked(p, id)));
+  if (set.size < 2) return p;
+  const g = uid('grp');
+  return touch({ ...p, tracks: p.tracks.map((t) => (t.clips.some((c) => set.has(c.id)) ? { ...t, clips: t.clips.map((c) => (set.has(c.id) ? { ...c, groupId: g } : c)) } : t)) });
+}
+
+/** Remove the groups that contain any of `ids`. */
+export function ungroupClips(p: Project, ids: string[]): Project {
+  const groups = new Set(ids.map((id) => findClip(p, id)?.clip.groupId).filter(Boolean) as string[]);
+  if (!groups.size) return p;
+  return touch({ ...p, tracks: p.tracks.map((t) => (t.clips.some((c) => c.groupId && groups.has(c.groupId)) ? { ...t, clips: t.clips.map((c) => (c.groupId && groups.has(c.groupId) ? (({ groupId: _g, ...rest }) => rest as Clip)(c) : c)) } : t)) });
+}
+
+/**
+ * Ripple trim: trim one edge and shift every later clip on the same track by the change in length,
+ * so no gap opens and nothing is overlapped. Trimming the start keeps the clip where it begins
+ * (the in-point changes) and pulls the rest of the track along.
+ */
+export function rippleTrim(p: Project, clipId: string, edge: 'start' | 'end', t: number, assetDuration?: number): Project {
+  const f = findClip(p, clipId);
+  if (!f || f.track.locked) return p;
+  const oldStart = f.clip.start, oldEnd = clipEnd(f.clip), oldDur = oldEnd - oldStart;
+  let next = trimClip(p, clipId, edge, t, assetDuration);
+  const nf = findClip(next, clipId);
+  if (!nf) return p;
+  const newDur = clipDuration(nf.clip);
+  const delta = newDur - oldDur;
+  if (Math.abs(delta) < 1e-9) return next;
+  if (edge === 'start') next = mapClip(next, clipId, (c) => ({ ...c, start: oldStart }));
+  return touch({
+    ...next,
+    tracks: next.tracks.map((tr) => (tr.id !== f.track.id ? tr : sortClips({ ...tr, clips: tr.clips.map((c) => (c.id !== clipId && c.start >= oldEnd - 1e-6 ? { ...c, start: Math.max(0, c.start + delta) } : c)) }))),
+  });
+}

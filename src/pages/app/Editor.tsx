@@ -18,7 +18,8 @@ import { Inspector } from '../../features/editor/Inspector';
 import { Preview } from '../../features/editor/Preview';
 import { Timeline } from '../../features/timeline/Timeline';
 import { ExportDialog } from '../../features/exports/ExportDialog';
-import { deleteSelected, duplicateSelected, selectAll, splitAtPlayhead } from '../../features/editor/actions';
+import { deleteSelected, duplicateSelected, groupSelected, jumpEdit, selectAll, splitAtPlayhead, ungroupSelected } from '../../features/editor/actions';
+import { projectDuration } from '../../engine/timeline';
 import { ShortcutsDialog } from '../../features/editor/ShortcutsDialog';
 import { toast } from '../../components/ui/toastStore';
 
@@ -118,9 +119,15 @@ export default function EditorPage() {
       else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
       else if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelected(); }
       else if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAll(); }
+      else if (mod && e.key.toLowerCase() === 'g') { e.preventDefault(); if (e.shiftKey) ungroupSelected(); else groupSelected(); }
+      else if (!mod && e.key.toLowerCase() === 'r') { st.setRipple(!st.ripple); toast.info(st.ripple ? 'Ripple editing off' : 'Ripple editing on: trims and deletes close gaps'); }
+      else if (!mod && e.key.toLowerCase() === 'n') { st.setSnapping(!st.snapping); toast.info(st.snapping ? 'Snapping off' : 'Snapping on'); }
+      else if (e.key === 'ArrowUp' && !mod) { e.preventDefault(); jumpEdit(engine, -1); }
+      else if (e.key === 'ArrowDown' && !mod) { e.preventDefault(); jumpEdit(engine, 1); }
+      else if (e.key === 'End') { const p = st.history?.present; if (p) engine.seek(projectDuration(p)); }
       else if (e.key === '?') { setShortcutsOpen(true); }
       else if (!mod && e.key.toLowerCase() === 's') { splitAtPlayhead(engine); }
-      else if (e.key === 'Delete' || e.key === 'Backspace') { deleteSelected(e.shiftKey); }
+      else if (e.key === 'Delete' || e.key === 'Backspace') { deleteSelected(e.shiftKey || st.ripple); }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); engine.seek(engine.currentTime - (e.shiftKey ? 1 : 1 / fps)); }
       else if (e.key === 'ArrowRight') { e.preventDefault(); engine.seek(engine.currentTime + (e.shiftKey ? 1 : 1 / fps)); }
       else if (e.key === 'Home') engine.seek(0);

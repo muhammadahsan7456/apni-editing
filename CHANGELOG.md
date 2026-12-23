@@ -2,7 +2,21 @@
 
 (Same as docs/CHANGELOG.md.)
 
-## Unreleased — UI/UX redesign (after 1.0.0-rc.1)
+## Unreleased — Master Development Mission
+### Phase 1 — stability, security, deployment (merged 8c2749a, live)
+- Vercel: hashed `/assets/*` cached for a year (`immutable`), HTML revalidated on every visit; headers `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, CSP header (same policy as the page + `frame-ancestors 'none'`), `Permissions-Policy`, `Cross-Origin-Opener-Policy`. HSTS comes from Vercel.
+- Save failures (e.g. storage full) keep the edit on screen, show **Retry save**, and the browser warns before leaving with unsaved changes.
+- Export errors offer **Try again** / **Change settings** with recovery tips; finished export URLs are released.
+- Route error screen explains that projects are safe, with Reload and Back to projects.
+- Phone bottom sheets show the panel title once.
+### Phase 2 — timeline
+- **Ripple editing** mode (toolbar or `R`): trimming a clip edge shifts the rest of its track so no gap opens; Delete becomes ripple delete (also for multi-selections).
+- **Clip groups** (`Ctrl+G` / `Ctrl+Shift+G`, toolbar, clip menu): grouped clips select, move and delete together; a link badge marks them. Optional `groupId` field — older projects open unchanged.
+- **Track menu** (⋮ button or right-click a track header): rename, lock, hide, mute, solo, move up/down, select clips, close gaps, add track, remove track. **Double-click a track name** to rename.
+- **Edit-point navigation**: `↑`/`↓` jump to the previous/next clip edge, `End` to the project end; `N` toggles snapping.
+- Dragged clips and trims land exactly on frame boundaries when not snapped.
+
+## UI/UX redesign (after 1.0.0-rc.1)
 Changed — design system
 - Neutral professional greys, semantic colour tokens (app, panel, raised, line, text, accent, selection, track colours, states) and documented z-index layers in `src/styles/index.css`; solid accent buttons (no gradients or glow), 6 px radius, slim sliders.
 - Sliders show an editable number (type a value + Enter; Escape cancels); double-click still resets.

@@ -65,6 +65,8 @@ export interface Transform {
 interface ClipBase {
   id: string;
   start: number; // timeline position (s)
+  /** Clips sharing a groupId are selected, moved and deleted together (optional; older projects have none). */
+  groupId?: string;
 }
 
 export type Ease = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out';

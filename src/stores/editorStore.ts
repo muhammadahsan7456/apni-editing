@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Project } from '../types/project';
+import { groupMembers } from '../engine/timeline';
 import { createHistory, pushHistory, redo, replacePresent, undo, type History } from '../engine/history';
 
 export type SaveStatus = 'saved' | 'saving' | 'unsaved' | 'error';
@@ -10,6 +11,8 @@ interface EditorState {
   /** All selected clips (multi-select with Shift/Ctrl). Always contains selectedClipId when set. */
   selectedIds: string[];
   snapping: boolean;
+  /** Ripple editing: trims and deletes shift later clips on the same track so no gaps open. */
+  ripple: boolean;
   pxPerSec: number;
   saveStatus: SaveStatus;
   load: (p: Project) => void;
@@ -24,6 +27,7 @@ interface EditorState {
   toggleSelect: (id: string) => void;
   selectMany: (ids: string[]) => void;
   setSnapping: (on: boolean) => void;
+  setRipple: (on: boolean) => void;
   setZoom: (pxPerSec: number) => void;
   setSaveStatus: (s: SaveStatus) => void;
   reset: () => void;
@@ -34,6 +38,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   selectedClipId: null,
   selectedIds: [],
   snapping: true,
+  ripple: false,
   pxPerSec: 60,
   saveStatus: 'saved',
   load: (p) => set({ history: createHistory(p), selectedClipId: null, selectedIds: [], saveStatus: 'saved' }),
@@ -51,14 +56,21 @@ export const useEditor = create<EditorState>((set, get) => ({
   },
   undo: () => { const h = get().history; if (h?.past.length) set({ history: undo(h), saveStatus: 'unsaved' }); },
   redo: () => { const h = get().history; if (h?.future.length) set({ history: redo(h), saveStatus: 'unsaved' }); },
-  select: (id) => set({ selectedClipId: id, selectedIds: id ? [id] : [] }),
+  select: (id) => {
+    const p = get().history?.present;
+    const ids = id && p ? groupMembers(p, id) : id ? [id] : [];
+    set({ selectedClipId: id, selectedIds: ids.length ? ids : id ? [id] : [] });
+  },
   toggleSelect: (id) => {
     const cur = get().selectedIds;
-    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+    const p = get().history?.present;
+    const members = p ? groupMembers(p, id) : [id];
+    const next = cur.includes(id) ? cur.filter((x) => !members.includes(x)) : [...cur, ...members.filter((m) => !cur.includes(m))];
     set({ selectedIds: next, selectedClipId: next.includes(id) ? id : next[next.length - 1] ?? null });
   },
   selectMany: (ids) => set({ selectedIds: ids, selectedClipId: ids[ids.length - 1] ?? null }),
   setSnapping: (snapping) => set({ snapping }),
+  setRipple: (ripple) => set({ ripple }),
   setZoom: (pxPerSec) => set({ pxPerSec: Math.min(400, Math.max(8, pxPerSec)) }),
   setSaveStatus: (saveStatus) => set({ saveStatus }),
   reset: () => set({ history: null, selectedClipId: null, selectedIds: [] }),

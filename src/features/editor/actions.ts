@@ -1,6 +1,6 @@
 /** Editor commands shared by toolbar buttons and keyboard shortcuts. */
 import { useEditor } from '../../stores/editorStore';
-import { clipEnd, deleteClip, deleteClips, duplicateClip, findClip, isClipLocked, reorderClip, splitClip, addTextClip } from '../../engine/timeline';
+import { clipEnd, deleteClip, deleteClips, duplicateClip, findClip, isClipLocked, reorderClip, splitClip, addTextClip, groupClips, ungroupClips, projectDuration } from '../../engine/timeline';
 import type { PreviewEngine } from '../../engine/preview';
 import { toast } from '../../components/ui/toastStore';
 
@@ -29,7 +29,12 @@ export function deleteSelected(ripple = false) {
   if (selectedIds.length > 1) {
     const p = history?.present;
     const locked = p ? selectedIds.filter((id) => isClipLocked(p, id)).length : 0;
-    apply((pr) => deleteClips(pr, selectedIds));
+    // ripple: delete the later clips first so each removal shifts its own track correctly
+    apply((pr) => {
+      if (!ripple) return deleteClips(pr, selectedIds);
+      const order = selectedIds.filter((id) => !isClipLocked(pr, id)).map((id) => findClip(pr, id)!).filter(Boolean).sort((a, b) => b.clip.start - a.clip.start);
+      return order.reduce((acc, f) => deleteClip(acc, f.clip.id, true), pr);
+    });
     if (locked) toast.info(`${locked} clip${locked > 1 ? 's are' : ' is'} on a locked track and ${locked > 1 ? 'were' : 'was'} kept.`);
     select(null);
     return;
@@ -80,4 +85,37 @@ export function selectAll() {
   const p = history?.present;
   if (!p) return;
   selectMany(p.tracks.filter((t) => !t.locked).flatMap((t) => t.clips.map((c) => c.id)));
+}
+
+/** Group the selected clips (Ctrl+G). */
+export function groupSelected() {
+  const { selectedIds, selectedClipId, apply, select } = useEditor.getState();
+  if (selectedIds.length < 2) { toast.info('Select two or more clips to group them.'); return; }
+  apply((p) => groupClips(p, selectedIds));
+  if (selectedClipId) select(selectedClipId);
+}
+
+/** Ungroup the groups in the selection (Ctrl+Shift+G). */
+export function ungroupSelected() {
+  const { selectedIds, selectedClipId, apply, select } = useEditor.getState();
+  if (!selectedIds.length) return;
+  apply((p) => ungroupClips(p, selectedIds));
+  if (selectedClipId) select(selectedClipId);
+}
+
+/** All clip edges plus 0 and the project end, sorted (for jumping between edit points). */
+export function editPoints(): number[] {
+  const p = useEditor.getState().history?.present;
+  if (!p) return [0];
+  const s = new Set<number>([0, projectDuration(p)]);
+  for (const t of p.tracks) for (const c of t.clips) { s.add(Math.round(c.start * 1000) / 1000); s.add(Math.round(clipEnd(c) * 1000) / 1000); }
+  return [...s].sort((a, b) => a - b);
+}
+
+/** Move the playhead to the previous (-1) or next (+1) edit point. */
+export function jumpEdit(engine: PreviewEngine, dir: -1 | 1) {
+  const pts = editPoints();
+  const now = engine.currentTime;
+  const t = dir > 0 ? pts.find((x) => x > now + 1e-3) : [...pts].reverse().find((x) => x < now - 1e-3);
+  if (t !== undefined) engine.seek(t);
 }

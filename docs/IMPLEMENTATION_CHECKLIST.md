@@ -11,11 +11,11 @@ React 19 + TypeScript + Vite 7 + Tailwind v4 · Zustand stores (`editorStore` wi
 | Area | Status | Notes |
 |---|---|---|
 | SPA routing on Vercel | ✅ | `vercel.json` rewrite (3ec6fa1), live-verified |
-| Asset caching / security headers | 🟡→ Phase 1 | max-age=0 on hashed assets; no nosniff/frame protection |
-| Error handling | 🟡→ Phase 1 | route error screens, import/export messages, quota message; no save retry, no leave-warning, export error had no retry |
-| Mobile sheet duplicate title | ⛔→ Phase 1 | |
+| Asset caching / security headers | ✅ | Phase 1 (8c2749a), live-verified |
+| Error handling | ✅ | save Retry + leave warning, export Try again, route recovery (Phase 1) |
+| Mobile sheet duplicate title | ✅ | Phase 1 |
 | Timeline: split, duplicate, delete, ripple delete, move, trim, multi-select, snapping, track lock/hide/mute/solo, track reorder, close gaps, context menu, zoom | ✅ | |
-| Timeline: ripple *editing* (trim/insert shifts later clips), track rename UI, clip grouping, fit-to-project, snapping toggle UI exists?, frame stepping | 🟡/⛔ | Phase 2 |
+| Timeline: ripple editing, track rename + track menu, clip groups, edit-point navigation, frame-accurate drops | ✅ | Phase 2 (fit-to-project, zoom, snapping toggle and frame stepping already existed) |
 | Keyframes x/y/scale/angle/opacity with 4 eases; volume automation | ✅ | Bezier, effect-property keyframes ⛔ (Phase 3) |
 | Speed 0.25–4× + pitch preserve | ✅ | reverse, speed ramps ⛔ (Phase 3, 🧪 reverse needs frame cache) |
 | Transitions fade/dissolve/slide×4/wipe/zoom | ✅ | blur transition ⛔ |

@@ -1,8 +1,8 @@
 import { Dialog } from '../../components/ui/Dialog';
 
 const GROUPS: { title: string; items: [string, string][] }[] = [
-  { title: 'Playback', items: [['Space', 'Play / pause'], ['← / →', 'Previous / next frame'], ['Shift + ← / →', 'Back / forward 1 second'], ['Home', 'Go to start']] },
-  { title: 'Editing', items: [['S', 'Split at playhead'], ['Ctrl + D', 'Duplicate selection'], ['Delete', 'Delete selection'], ['Shift + Delete', 'Ripple delete'], ['Ctrl + A', 'Select all clips'], ['Shift/Ctrl + click', 'Add clip to selection'], ['Esc', 'Clear selection']] },
+  { title: 'Playback', items: [['Space', 'Play / pause'], ['← / →', 'Previous / next frame'], ['Shift + ← / →', 'Back / forward 1 second'], ['Home / End', 'Go to start / end'], ['↑ / ↓', 'Previous / next edit point']] },
+  { title: 'Editing', items: [['S', 'Split at playhead'], ['Ctrl + D', 'Duplicate selection'], ['Delete', 'Delete selection'], ['Shift + Delete', 'Ripple delete'], ['Ctrl + A', 'Select all clips'], ['Shift/Ctrl + click', 'Add clip to selection'], ['Ctrl + G', 'Group selection'], ['Ctrl + Shift + G', 'Ungroup'], ['R', 'Ripple editing on/off'], ['N', 'Snapping on/off'], ['Right-click', 'Clip or track menu'], ['Double-click track name', 'Rename track'], ['Esc', 'Clear selection']] },
   { title: 'Project', items: [['Ctrl + Z', 'Undo'], ['Ctrl + Shift + Z / Ctrl + Y', 'Redo'], ['Ctrl + S', 'Save now'], ['+ / −', 'Zoom timeline'], ['?', 'This list']] },
 ];
 

@@ -1,16 +1,16 @@
 import { memo, useEffect, useMemo, useRef, type PointerEvent as RPointerEvent } from 'react';
 import {
-  Scissors, Trash2, Copy, ZoomIn, ZoomOut, Eye, EyeOff, Volume2, VolumeX, Plus, ChevronLeft, ChevronRight, Magnet, Type, Film, Music2, X, Lock, Unlock, Headphones, ChevronUp, ChevronDown, ArrowLeftToLine, Captions, Maximize,
+  Scissors, Trash2, Copy, ZoomIn, ZoomOut, Eye, EyeOff, Volume2, VolumeX, Plus, ChevronLeft, ChevronRight, Magnet, Type, Film, Music2, X, Lock, Unlock, Headphones, ChevronUp, ChevronDown, ArrowLeftToLine, Captions, Maximize, MoveHorizontal, Link2, Unlink2, MoreVertical, Pencil,
 } from 'lucide-react';
 import type { Clip, MediaAsset, Project, Track } from '../../types/project';
 import { useEditor, useProject } from '../../stores/editorStore';
 import { useSettings } from '../../stores/settingsStore';
 import { create } from 'zustand';
-import { clipDuration, clipEnd, moveClip, moveClips, projectDuration, trimClip, addTrack, removeTrack, updateTrack, closeGaps, moveTrack, resolveOverlap, updateClip } from '../../engine/timeline';
+import { clipDuration, clipEnd, moveClip, moveClips, projectDuration, trimClip, rippleTrim, addTrack, removeTrack, updateTrack, closeGaps, moveTrack, resolveOverlap, updateClip } from '../../engine/timeline';
 import { useEngine, usePlayback } from '../editor/context';
 import { useMinWidth } from '../../hooks/useBreakpoint';
 import { MenuPopup, type MenuEntry } from '../../components/ui/Menu';
-import { deleteSelected, duplicateSelected, moveSelected, selectAll, splitAtPlayhead } from '../editor/actions';
+import { deleteSelected, duplicateSelected, groupSelected, moveSelected, selectAll, splitAtPlayhead, ungroupSelected } from '../editor/actions';
 import { formatTime } from '../../utils/format';
 
 /** Track header width: narrower on phones so clips keep room. */
@@ -20,6 +20,8 @@ function useHeaderW() { return useMinWidth(768) ? 176 : 116; }
 const useSnapGuide = create<{ t: number | null }>(() => ({ t: null }));
 /** Open right-click / long-press menu for a clip. */
 const useClipMenu = create<{ at: { x: number; y: number; id: string } | null }>(() => ({ at: null }));
+/** Open track menu, and the track whose name is being edited. */
+const useTrackMenu = create<{ at: { x: number; y: number; id: string } | null; renaming: string | null }>(() => ({ at: null, renaming: null }));
 const ROW_H: Record<Track['type'], number> = { text: 34, video: 58, audio: 46 };
 const SNAP_PX = 8;
 
@@ -32,6 +34,9 @@ export function Timeline() {
   const selectedIds = useEditor((s) => s.selectedIds);
   const snapping = useEditor((s) => s.snapping);
   const setSnapping = useEditor((s) => s.setSnapping);
+  const ripple = useEditor((s) => s.ripple);
+  const setRipple = useEditor((s) => s.setRipple);
+  const groupedSel = useEditor((s) => { const p = s.history?.present; return !!p && s.selectedIds.some((id) => p.tracks.some((t) => t.clips.some((c) => c.id === id && c.groupId))); });
   const engine = useEngine();
   const scroller = useRef<HTMLDivElement>(null);
   const selectedCount = selectedIds.length;
@@ -50,12 +55,15 @@ export function Timeline() {
       <div className="scrollbar-none flex shrink-0 items-center gap-1 overflow-x-auto border-b border-ink-800 px-1.5 py-1 [&>*]:shrink-0">
         <TB label="Split at playhead (S)" onClick={() => splitAtPlayhead(engine)}><Scissors size={16} /></TB>
         <TB label="Duplicate (Ctrl+D)" disabled={!selected} onClick={duplicateSelected}><Copy size={16} /></TB>
-        <TB label="Delete (Del)" disabled={!selected} onClick={() => deleteSelected(false)}><Trash2 size={16} /></TB>
+        <TB label={ripple ? 'Ripple delete (Del)' : 'Delete (Del)'} disabled={!selected} onClick={() => deleteSelected(ripple)}><Trash2 size={16} /></TB>
         <TB label="Move earlier" disabled={!selected} onClick={() => moveSelected(-1)}><ChevronLeft size={16} /></TB>
         <TB label="Move later" disabled={!selected} onClick={() => moveSelected(1)}><ChevronRight size={16} /></TB>
         <TB label="Close gaps on all tracks" onClick={() => useEditor.getState().apply((p) => p.tracks.reduce((acc, t) => (t.type === 'text' || t.locked || t.name === 'Overlay' ? acc : closeGaps(acc, t.id)), p))}><ArrowLeftToLine size={16} /></TB>
         <div className="mx-1.5 h-5 w-px bg-ink-800" />
-        <TB label="Snapping" pressed={snapping} onClick={() => setSnapping(!snapping)}><Magnet size={16} /></TB>
+        <TB label="Snapping (N)" pressed={snapping} onClick={() => setSnapping(!snapping)}><Magnet size={16} /></TB>
+        <TB label="Ripple editing (R)" pressed={ripple} onClick={() => setRipple(!ripple)}><MoveHorizontal size={16} /></TB>
+        <TB label="Group clips (Ctrl+G)" disabled={selectedCount < 2} onClick={groupSelected}><Link2 size={16} /></TB>
+        <TB label="Ungroup (Ctrl+Shift+G)" disabled={!groupedSel} onClick={ungroupSelected}><Unlink2 size={16} /></TB>
         <div className="mx-1.5 h-5 w-px bg-ink-800" />
         <PlayheadTime />
         {selectedCount > 1 && <span className="ml-2 rounded-full bg-ember-500/15 px-2 py-0.5 text-[11px] font-medium text-ember-300" aria-live="polite">{selectedCount} selected</span>}
@@ -93,6 +101,7 @@ export function Timeline() {
           )}
           <SnapGuide pxPerSec={pxPerSec} />
           <ClipMenu />
+          <TrackMenu />
           <Playhead pxPerSec={pxPerSec} scroller={scroller} />
         </div>
       </div>
@@ -146,12 +155,64 @@ function ClipMenu() {
     { label: 'Split at playhead', shortcut: 'S', icon: <Scissors size={14} />, disabled: t.locked, onSelect: () => splitAtPlayhead(engine) },
     { label: many ? `Duplicate ${n} clips` : 'Duplicate', shortcut: 'Ctrl+D', icon: <Copy size={14} />, disabled: t.locked, onSelect: duplicateSelected },
     ...(canMute && !many ? [{ label: c.muted ? 'Unmute clip' : 'Mute clip', icon: c.muted ? <Volume2 size={14} /> : <VolumeX size={14} />, disabled: t.locked, onSelect: () => useEditor.getState().apply((pr) => updateClip(pr, c.id, { muted: !c.muted })) }] : []),
+    ...(many ? [{ label: `Group ${n} clips`, shortcut: 'Ctrl+G', icon: <Link2 size={14} />, onSelect: groupSelected } as MenuEntry] : []),
+    ...(c.groupId ? [{ label: 'Ungroup', shortcut: 'Ctrl+Shift+G', icon: <Unlink2 size={14} />, onSelect: ungroupSelected } as MenuEntry] : []),
     { label: 'Select all clips', shortcut: 'Ctrl+A', onSelect: selectAll },
     'separator',
     { label: many ? `Delete ${n} clips` : 'Delete', shortcut: 'Del', icon: <Trash2 size={14} />, danger: true, disabled: t.locked && !many, onSelect: () => deleteSelected(false) },
-    ...(!many ? [{ label: 'Ripple delete', shortcut: 'Shift+Del', danger: true, disabled: t.locked, onSelect: () => deleteSelected(true) } as MenuEntry] : []),
+    { label: many ? `Ripple delete ${n} clips` : 'Ripple delete', shortcut: 'Shift+Del', danger: true, disabled: t.locked && !many, onSelect: () => deleteSelected(true) },
   ];
   return <MenuPopup x={at.x} y={at.y} items={items} label="Clip actions" onClose={close} />;
+}
+
+function TrackMenu() {
+  const at = useTrackMenu((s) => s.at);
+  const mode = useSettings((s) => s.mode);
+  const close = () => useTrackMenu.setState({ at: null });
+  if (!at) return null;
+  const st = useEditor.getState();
+  const p = st.history?.present;
+  const t = p?.tracks.find((x) => x.id === at.id);
+  if (!p || !t) return null;
+  const idx = p.tracks.indexOf(t);
+  const canUp = idx > 0 && p.tracks[idx - 1].type === t.type;
+  const canDown = idx < p.tracks.length - 1 && p.tracks[idx + 1].type === t.type;
+  const canRemove = t.role !== 'subtitles' && p.tracks.filter((x) => x.type === t.type).length > 1;
+  const up = (patch: Parameters<typeof updateTrack>[2]) => st.apply((pr) => updateTrack(pr, t.id, patch));
+  const items: MenuEntry[] = [
+    { label: 'Rename track', icon: <Pencil size={14} />, onSelect: () => useTrackMenu.setState({ renaming: t.id }) },
+    { label: t.locked ? 'Unlock track' : 'Lock track', icon: t.locked ? <Unlock size={14} /> : <Lock size={14} />, onSelect: () => up({ locked: !t.locked }) },
+    ...(t.type !== 'audio' ? [{ label: t.hidden ? 'Show track' : 'Hide track', icon: t.hidden ? <Eye size={14} /> : <EyeOff size={14} />, onSelect: () => up({ hidden: !t.hidden }) } as MenuEntry] : []),
+    ...(t.type !== 'text' ? [
+      { label: t.muted ? 'Unmute track' : 'Mute track', icon: t.muted ? <Volume2 size={14} /> : <VolumeX size={14} />, onSelect: () => up({ muted: !t.muted }) } as MenuEntry,
+      { label: t.solo ? 'Unsolo track' : 'Solo track', icon: <Headphones size={14} />, onSelect: () => up({ solo: !t.solo }) } as MenuEntry,
+    ] : []),
+    'separator',
+    { label: 'Move track up', icon: <ChevronUp size={14} />, disabled: !canUp, onSelect: () => st.apply((pr) => moveTrack(pr, t.id, -1)) },
+    { label: 'Move track down', icon: <ChevronDown size={14} />, disabled: !canDown, onSelect: () => st.apply((pr) => moveTrack(pr, t.id, 1)) },
+    { label: 'Select clips on track', disabled: !t.clips.length, onSelect: () => st.selectMany(t.clips.map((c) => c.id)) },
+    { label: 'Close gaps on track', icon: <ArrowLeftToLine size={14} />, disabled: t.locked || !t.clips.length, onSelect: () => st.apply((pr) => closeGaps(pr, t.id)) },
+    ...(mode === 'advanced' ? ['separator' as const, { label: `Add ${t.type} track`, icon: <Plus size={14} />, onSelect: () => st.apply((pr) => addTrack(pr, t.type)) } as MenuEntry] : []),
+    ...(canRemove ? ['separator' as const, { label: 'Remove track', icon: <X size={14} />, danger: true, onSelect: () => st.apply((pr) => removeTrack(pr, t.id)) } as MenuEntry] : []),
+  ];
+  return <MenuPopup x={at.x} y={at.y} items={items} label={`${t.name} track actions`} onClose={close} />;
+}
+
+function TrackName({ track }: { track: Track }) {
+  const renaming = useTrackMenu((s) => s.renaming === track.id);
+  const done = (v: string | null) => {
+    useTrackMenu.setState({ renaming: null });
+    const name = v?.trim();
+    if (name && name !== track.name) useEditor.getState().apply((p) => updateTrack(p, track.id, { name: name.slice(0, 40) }));
+  };
+  if (renaming) return (
+    <input autoFocus aria-label="Track name" defaultValue={track.name} maxLength={40}
+      className="min-w-0 flex-1 rounded border border-ember-500 bg-ink-950 px-1 text-xs text-ink-100 outline-none"
+      onFocus={(e) => e.currentTarget.select()}
+      onBlur={(e) => done(e.currentTarget.value)}
+      onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') done(null); }} />
+  );
+  return <span className="min-w-0 flex-1 cursor-text truncate font-medium text-ink-200" title={`${track.name} (double-click to rename)`} onDoubleClick={() => useTrackMenu.setState({ renaming: track.id })}>{track.name}</span>;
 }
 
 function SnapGuide({ pxPerSec }: { pxPerSec: number }) {
@@ -191,18 +252,21 @@ function TrackRow({ track, project, pxPerSec, selectedIds, primary, canRemove }:
   const HEADER_W = useHeaderW();
   return (
     <div className="flex border-b border-ink-800/70" style={{ height: h + 8 }}>
-      <div className="group/th sticky left-0 z-10 flex shrink-0 border-r border-ink-800 bg-ink-900 text-xs" style={{ width: HEADER_W }}>
+      <div className="group/th sticky left-0 z-10 flex shrink-0 border-r border-ink-800 bg-ink-900 text-xs" style={{ width: HEADER_W }}
+        onContextMenu={(e) => { if ((e.target as HTMLElement).closest('input')) return; e.preventDefault(); useTrackMenu.setState({ at: { x: e.clientX, y: e.clientY, id: track.id } }); }}>
         <span className={`h-full w-[3px] shrink-0 ${accent} opacity-80`} aria-hidden />
         <div className={`flex min-w-0 flex-1 ${h >= 46 ? 'flex-col justify-center gap-0.5' : 'items-center'} px-1.5`}>
           <div className="flex min-w-0 items-center gap-1.5">
             <Icon size={13} className="shrink-0 text-ink-400" />
-            <span className="min-w-0 flex-1 truncate font-medium text-ink-200" title={track.name}>{track.name}</span>
+            <TrackName track={track} />
             {(canUp || canDown) && (
               <span className="flex opacity-0 transition group-hover/th:opacity-100 focus-within:opacity-100">
                 <button aria-label="Move track up" title="Move track up (draws on top)" disabled={!canUp} className="grid h-5 w-5 place-items-center rounded text-ink-400 hover:bg-ink-800 hover:text-white disabled:opacity-20" onClick={() => apply((p) => moveTrack(p, track.id, -1))}><ChevronUp size={12} /></button>
                 <button aria-label="Move track down" title="Move track down" disabled={!canDown} className="grid h-5 w-5 place-items-center rounded text-ink-400 hover:bg-ink-800 hover:text-white disabled:opacity-20" onClick={() => apply((p) => moveTrack(p, track.id, 1))}><ChevronDown size={12} /></button>
               </span>
             )}
+            <button aria-label={`Track options: ${track.name}`} title="Track options" className="grid h-6 w-6 shrink-0 place-items-center rounded text-ink-500 hover:bg-ink-800 hover:text-white"
+              onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); useTrackMenu.setState({ at: { x: r.left, y: r.bottom + 2, id: track.id } }); }}><MoreVertical size={13} /></button>
           </div>
           <div className={`flex items-center ${h >= 46 ? '-ml-1' : ''}`}>
         <button aria-label={track.locked ? 'Unlock track' : 'Lock track'} aria-pressed={track.locked} title={track.locked ? 'Unlock' : 'Lock'} className={ib} onClick={() => apply((p) => updateTrack(p, track.id, { locked: !track.locked }))}>
@@ -258,13 +322,18 @@ const ClipView = memo(function ClipView({ clip, asset, pxPerSec, height, selecte
     if (e.button !== 0) return;
     const st = useEditor.getState();
     if (kind === 'move' && (e.shiftKey || e.ctrlKey || e.metaKey)) { st.toggleSelect(clip.id); return; }
-    const group = kind === 'move' && st.selectedIds.length > 1 && st.selectedIds.includes(clip.id) ? st.selectedIds : null;
-    if (group) useEditor.setState({ selectedClipId: clip.id }); else st.select(clip.id);
+    const keep = kind === 'move' && st.selectedIds.length > 1 && st.selectedIds.includes(clip.id);
+    if (keep) useEditor.setState({ selectedClipId: clip.id }); else st.select(clip.id);
+    // a multi-selection (or a clip group) moves together
+    const sel = useEditor.getState().selectedIds;
+    const group = kind === 'move' && sel.length > 1 ? sel : null;
     if (locked) return; // locked tracks: select only
     const before = st.history!.present;
     const x0 = e.clientX;
     const cands = snapCandidates(before, new Set(group ?? [clip.id]), engine.currentTime);
     const dur = clipDuration(clip);
+    const fps = before.settings.fps || 30;
+    const toFrame = (t: number) => Math.round(t * fps) / fps; // frame-accurate positions
     let moved = false;
     const guide = (a: number, b: number) => useSnapGuide.setState({ t: Math.abs(a - b) > 1e-9 ? a : null });
     const onMove = (ev: PointerEvent) => {
@@ -275,7 +344,7 @@ const ClipView = memo(function ClipView({ clip, asset, pxPerSec, height, selecte
         let ns = Math.max(0, clip.start + dx);
         const sStart = snap(ns, cands, pxPerSec);
         const sEnd = snap(ns + dur, cands, pxPerSec) - dur;
-        if (sStart !== ns) { guide(sStart, ns); ns = sStart; } else if (sEnd !== ns) { guide(sEnd + dur, ns + dur); ns = sEnd; } else useSnapGuide.setState({ t: null });
+        if (sStart !== ns) { guide(sStart, ns); ns = sStart; } else if (sEnd !== ns) { guide(sEnd + dur, ns + dur); ns = sEnd; } else { useSnapGuide.setState({ t: null }); ns = toFrame(ns); }
         if (group) { useEditor.getState().apply(() => moveClips(before, group, ns - clip.start), false); return; }
         const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-track-id]');
         const wantType = clip.type === 'image' ? 'video' : clip.type;
@@ -284,9 +353,11 @@ const ClipView = memo(function ClipView({ clip, asset, pxPerSec, height, selecte
         useEditor.getState().apply(() => moveClip(before, clip.id, ns, toTrack), false);
       } else {
         const edgeT = (kind === 'start' ? clip.start : clipEnd(clip)) + dx;
-        const sn = snap(edgeT, cands, pxPerSec);
+        let sn = snap(edgeT, cands, pxPerSec);
         guide(sn, edgeT);
-        useEditor.getState().apply(() => trimClip(before, clip.id, kind, sn, asset?.duration), false);
+        if (sn === edgeT) sn = toFrame(sn);
+        const trim = useEditor.getState().ripple ? rippleTrim : trimClip;
+        useEditor.getState().apply(() => trim(before, clip.id, kind, sn, asset?.duration), false);
       }
     };
     const onUp = () => {
@@ -331,6 +402,7 @@ const ClipView = memo(function ClipView({ clip, asset, pxPerSec, height, selecte
       {tOut && <div className="pointer-events-none absolute inset-y-0 right-0 bg-gradient-to-l from-black/55 to-transparent" style={{ width: Math.min(w, tOut.duration * pxPerSec) }} title={`${tOut.type} out`} />}
       {kfTimes.map((t) => t <= dur + 1e-6 && <span key={t} aria-hidden className="pointer-events-none absolute bottom-1 h-2 w-2 -translate-x-1/2 rotate-45 border border-ink-950 bg-ember-400" style={{ left: t * pxPerSec }} />)}
       {clip.type === 'audio' && asset?.waveform && <Waveform peaks={asset.waveform} clip={clip} duration={asset.duration} />}
+      {clip.groupId && <Link2 size={11} aria-label="Grouped" className="absolute right-1.5 top-1 z-[1] text-white/90" />}
       <span className="relative block truncate bg-gradient-to-b from-black/55 to-transparent px-2 pb-1 pt-0.5 font-medium [text-shadow:0_1px_2px_rgba(0,0,0,.8)]">{label}{speed}</span>
       {(clip.type === 'video' || clip.type === 'audio') && clip.muted && <VolumeX size={12} className="absolute bottom-1 left-2" />}
       {!locked && <div onPointerDown={(e) => startDrag(e, 'start')} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize pointer-coarse:w-4 bg-white/0 hover:bg-white/40" aria-hidden />}

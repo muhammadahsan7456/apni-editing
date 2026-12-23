@@ -14,6 +14,8 @@ Latest verified commit: see `git log -1` (updated per milestone below)
 | 0.6.0 export frame shapes (16:9/9:16/1:1/4:5, fit/fill), project backup/restore, honesty pass on site pages | Completed and tested | v06 specs 4/4 Chromium + Firefox |
 | 1.0.0-rc.1 QA | Completed (automated) | unit 51/51; e2e 98/98 incl. 60 MB perf test; audit 0; build OK |
 | 1.0.0 final | Blocked on manual Windows Chrome/Edge check | see docs/RELEASE_CHECKLIST.md |
+| Mission Phase 0–1: audit, caching, security headers, error recovery (2026-12-23) | Completed, live | 8c2749a; live suite 124/124 |
+| Mission Phase 2: ripple editing, clip groups, track menu/rename, edit points (2026-12-23) | Completed and tested on dev | see CHANGELOG |
 | UI/UX redesign (M1 audit → M7 QA, 2026-12-23) | Completed and tested | docs/UI_AUDIT.md; responsive suite at 8 viewports (Chromium mobile emulation + Firefox); see QA_REPORT |
 
 ## Already done before this roadmap (0.2.0)
