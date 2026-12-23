@@ -19,6 +19,9 @@ export const defaultAdjustments = (): Adjustments => ({
   temperature: 0, tint: 0, highlights: 0, shadows: 0, red: 0, green: 0, blue: 0,
   curves: identityCurves(), lutAssetId: null, lutIntensity: 1, vignette: 0, sharpen: 0,
   glow: 0, grayscale: 0, sepia: 0, hue: 0,
+  whites: 0, blacks: 0, vibrance: 0,
+  hsl: { h: [0, 0, 0, 0, 0, 0], s: [0, 0, 0, 0, 0, 0], l: [0, 0, 0, 0, 0, 0] },
+  wheels: { shadows: [0, 0], midtones: [0, 0], highlights: [0, 0] },
 });
 
 export const defaultTransform = (): Transform => ({

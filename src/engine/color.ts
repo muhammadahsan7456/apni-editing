@@ -17,6 +17,43 @@ precision highp float; precision highp sampler3D;
 in vec2 v_uv; out vec4 o;
 uniform sampler2D u_src; uniform sampler2D u_curves; uniform sampler3D u_lut;
 uniform vec4 u_crop; uniform float u_temp, u_tint, u_hi, u_sh, u_lutAmt, u_lutSize, u_vig, u_sharp; uniform vec3 u_gain; uniform vec2 u_texel;
+uniform vec3 u_lvl; uniform vec3 u_whS, u_whM, u_whH; uniform float u_hslH[6], u_hslS[6], u_hslL[6]; uniform float u_hslOn;
+vec3 rgb2hsv(vec3 c) {
+  float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), d = mx - mn;
+  float h = 0.0;
+  if (d > 1e-5) { if (mx == c.r) h = mod((c.g - c.b) / d, 6.0); else if (mx == c.g) h = (c.b - c.r) / d + 2.0; else h = (c.r - c.g) / d + 4.0; }
+  return vec3(h, mx > 1e-5 ? d / mx : 0.0, mx);
+}
+vec3 hsv2rgb(vec3 v) {
+  float h = mod(v.x, 6.0), cc = v.z * v.y, x = cc * (1.0 - abs(mod(h, 2.0) - 1.0)), m = v.z - cc;
+  vec3 r = h < 1.0 ? vec3(cc, x, 0) : h < 2.0 ? vec3(x, cc, 0) : h < 3.0 ? vec3(0, cc, x) : h < 4.0 ? vec3(0, x, cc) : h < 5.0 ? vec3(x, 0, cc) : vec3(cc, 0, x);
+  return r + m;
+}
+vec3 proGrade(vec3 c) {
+  // levels: black point u_lvl.x, white point u_lvl.y; vibrance u_lvl.z
+  c = clamp((c - u_lvl.x) / max(1e-3, u_lvl.y - u_lvl.x), 0.0, 1.0);
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c += (1.0 - l) * (1.0 - l) * u_whS + 4.0 * l * (1.0 - l) * u_whM + l * l * u_whH;
+  c = clamp(c, 0.0, 1.0);
+  if (u_lvl.z != 0.0) {
+    float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+    float lv = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = clamp(lv + (c - lv) * (1.0 + u_lvl.z * (1.0 - sat)), 0.0, 1.0);
+  }
+  if (u_hslOn > 0.5) {
+    vec3 v = rgb2hsv(c);
+    float dh = 0.0, ds = 0.0, dl = 0.0;
+    for (int i = 0; i < 6; i++) {
+      float dist = abs(v.x - float(i)); dist = min(dist, 6.0 - dist);
+      float w = max(0.0, 1.0 - dist);
+      dh += w * u_hslH[i]; ds += w * u_hslS[i]; dl += w * u_hslL[i];
+    }
+    float k = clamp(v.y * 2.0, 0.0, 1.0); // greys are left alone
+    v.x += dh * k; v.y = clamp(v.y * (1.0 + ds * k), 0.0, 1.0); v.z = clamp(v.z * (1.0 + dl * k * 0.6), 0.0, 1.0);
+    c = hsv2rgb(v);
+  }
+  return c;
+}
 void main() {
   vec2 uv = u_crop.xy + v_uv * u_crop.zw;
   vec4 s = texture(u_src, uv);
@@ -32,6 +69,7 @@ void main() {
   c += u_sh * 0.3 * (1.0 - l) * (1.0 - l);
   c += u_hi * 0.3 * l * l;
   c = clamp(c, 0.0, 1.0);
+  c = proGrade(c);
   c = vec3(texture(u_curves, vec2(c.r, 0.5)).r, texture(u_curves, vec2(c.g, 0.5)).g, texture(u_curves, vec2(c.b, 0.5)).b);
   if (u_lutAmt > 0.0) {
     vec3 lc = c * ((u_lutSize - 1.0) / u_lutSize) + 0.5 / u_lutSize;
@@ -47,10 +85,76 @@ export function curvesAreIdentity(c: Curves | undefined): boolean {
   return !c || (isIdentity(c.master) && isIdentity(c.r) && isIdentity(c.g) && isIdentity(c.b));
 }
 
+export interface ProParams {
+  bp: number; wp: number; vib: number;
+  wheels: [number, number, number][];
+  hslH: number[]; hslS: number[]; hslL: number[]; hslOn: boolean;
+  active: boolean;
+}
+
+/** Hue (degrees) to a zero-mean RGB direction, scaled by amount. */
+function wheelOffset([hue, amt]: [number, number]): [number, number, number] {
+  if (!amt) return [0, 0, 0];
+  const h = (((hue % 360) + 360) % 360) / 60;
+  const x = 1 - Math.abs((h % 2) - 1);
+  const rgb: [number, number, number] = h < 1 ? [1, x, 0] : h < 2 ? [x, 1, 0] : h < 3 ? [0, 1, x] : h < 4 ? [0, x, 1] : h < 5 ? [x, 0, 1] : [1, 0, x];
+  const m = (rgb[0] + rgb[1] + rgb[2]) / 3;
+  const k = (amt / 100) * 0.25;
+  return [(rgb[0] - m) * k, (rgb[1] - m) * k, (rgb[2] - m) * k];
+}
+
+/** The colour-workspace controls (whites/blacks, vibrance, wheels, HSL) as shader-ready numbers. */
+export function proParams(a: Adjustments): ProParams {
+  const hsl = a.hsl ?? { h: [0, 0, 0, 0, 0, 0], s: [0, 0, 0, 0, 0, 0], l: [0, 0, 0, 0, 0, 0] };
+  const w = a.wheels ?? { shadows: [0, 0], midtones: [0, 0], highlights: [0, 0] };
+  const bp = -0.15 * ((a.blacks ?? 0) / 100), wp = 1 - 0.15 * ((a.whites ?? 0) / 100), vib = (a.vibrance ?? 0) / 100;
+  const hslH = hsl.h.map((v) => v / 60), hslS = hsl.s.map((v) => v / 100), hslL = hsl.l.map((v) => v / 100);
+  const hslOn = [...hslH, ...hslS, ...hslL].some((v) => v !== 0);
+  const wheels = [wheelOffset(w.shadows), wheelOffset(w.midtones), wheelOffset(w.highlights)];
+  const active = bp !== 0 || wp !== 1 || vib !== 0 || hslOn || wheels.some((o) => o.some((v) => v !== 0));
+  return { bp, wp, vib, wheels, hslH, hslS, hslL, hslOn, active };
+}
+
+/** CPU twin of the shader's proGrade() (in place, 0..1 RGB). */
+export function proGradePixel(c: [number, number, number], p: ProParams) {
+  const cl = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+  const span = Math.max(1e-3, p.wp - p.bp);
+  let r = cl((c[0] - p.bp) / span), g = cl((c[1] - p.bp) / span), b = cl((c[2] - p.bp) / span);
+  let l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const ws = (1 - l) * (1 - l), wm = 4 * l * (1 - l), wh = l * l;
+  r = cl(r + ws * p.wheels[0][0] + wm * p.wheels[1][0] + wh * p.wheels[2][0]);
+  g = cl(g + ws * p.wheels[0][1] + wm * p.wheels[1][1] + wh * p.wheels[2][1]);
+  b = cl(b + ws * p.wheels[0][2] + wm * p.wheels[1][2] + wh * p.wheels[2][2]);
+  if (p.vib !== 0) {
+    const sat = Math.max(r, g, b) - Math.min(r, g, b);
+    l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const f = 1 + p.vib * (1 - sat);
+    r = cl(l + (r - l) * f); g = cl(l + (g - l) * f); b = cl(l + (b - l) * f);
+  }
+  if (p.hslOn) {
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    let h = 0;
+    if (d > 1e-5) h = mx === r ? ((((g - b) / d) % 6) + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    let s = mx > 1e-5 ? d / mx : 0, v = mx;
+    let dh = 0, ds = 0, dl = 0;
+    for (let i = 0; i < 6; i++) {
+      let dist = Math.abs(h - i); dist = Math.min(dist, 6 - dist);
+      const w = Math.max(0, 1 - dist);
+      dh += w * p.hslH[i]; ds += w * p.hslS[i]; dl += w * p.hslL[i];
+    }
+    const k = cl(s * 2);
+    h = (((h + dh * k) % 6) + 6) % 6; s = cl(s * (1 + ds * k)); v = cl(v * (1 + dl * k * 0.6));
+    const cc = v * s, x = cc * (1 - Math.abs((h % 2) - 1)), m = v - cc;
+    const [rr, gg, bb] = h < 1 ? [cc, x, 0] : h < 2 ? [x, cc, 0] : h < 3 ? [0, cc, x] : h < 4 ? [0, x, cc] : h < 5 ? [x, 0, cc] : [cc, 0, x];
+    r = rr + m; g = gg + m; b = bb + m;
+  }
+  c[0] = r; c[1] = g; c[2] = b;
+}
+
 /** Does this clip need the GPU pass at all? (Keeps clips without grading on the cheap 2D path.) */
 export function needsGrading(a: Adjustments): boolean {
   return !!(a.temperature || a.tint || a.highlights || a.shadows || a.red || a.green || a.blue || a.vignette || a.sharpen
-    || (a.lutAssetId && a.lutIntensity > 0) || !curvesAreIdentity(a.curves));
+    || (a.lutAssetId && a.lutIntensity > 0) || !curvesAreIdentity(a.curves) || proParams(a).active);
 }
 
 /** Monotone cubic (Fritsch–Carlson) through (0,0),(.25,a),(.5,b),(.75,c),(1,1) sampled to 256 values. */
@@ -126,7 +230,7 @@ export class ColorProcessor {
       const loc = gl.getAttribLocation(prog, 'a_pos');
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-      for (const n of ['u_src', 'u_curves', 'u_lut', 'u_crop', 'u_temp', 'u_tint', 'u_hi', 'u_sh', 'u_lutAmt', 'u_lutSize', 'u_vig', 'u_gain', 'u_sharp', 'u_texel']) this.u[n] = gl.getUniformLocation(prog, n);
+      for (const n of ['u_src', 'u_curves', 'u_lut', 'u_crop', 'u_temp', 'u_tint', 'u_hi', 'u_sh', 'u_lutAmt', 'u_lutSize', 'u_vig', 'u_gain', 'u_sharp', 'u_texel', 'u_lvl', 'u_whS', 'u_whM', 'u_whH', 'u_hslH', 'u_hslS', 'u_hslL', 'u_hslOn']) this.u[n] = gl.getUniformLocation(prog, n);
       gl.uniform1i(this.u.u_src, 0); gl.uniform1i(this.u.u_curves, 1); gl.uniform1i(this.u.u_lut, 2);
       const tex2d = () => { const t = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
       this.srcTex = tex2d();
@@ -172,6 +276,9 @@ export class ColorProcessor {
     const mr = (1 + 0.18 * t) * (1 + (a.red / 100) * 0.5), mg = (1 - 0.12 * ti) * (1 + (a.green / 100) * 0.5), mb = (1 - 0.18 * t) * (1 + (a.blue / 100) * 0.5);
     const lut = a.lutAssetId ? luts.get(a.lutAssetId) : undefined;
     const amt = lut ? a.lutIntensity : 0;
+    const pg = proParams(a);
+    const pgOn = pg.active;
+    const px: [number, number, number] = [0, 0, 0];
     const cl = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
     const ss = (e0: number, e1: number, x: number) => { const k = cl((x - e0) / (e1 - e0)); return k * k * (3 - 2 * k); };
     for (let y = 0; y < h; y++) {
@@ -188,6 +295,7 @@ export class ColorProcessor {
         const l = 0.2126 * cl(r) + 0.7152 * cl(g) + 0.0722 * cl(b);
         const add = shd * 0.3 * (1 - l) * (1 - l) + hi * 0.3 * l * l;
         r = cl(r + add); g = cl(g + add); b = cl(b + add);
+        if (pgOn) { px[0] = r; px[1] = g; px[2] = b; proGradePixel(px, pg); r = px[0]; g = px[1]; b = px[2]; }
         r = curves[Math.round(r * 255) * 4] / 255; g = curves[Math.round(g * 255) * 4 + 1] / 255; b = curves[Math.round(b * 255) * 4 + 2] / 255;
         if (amt > 0 && lut) {
           const [lr, lg, lb] = sampleLut(lut, r, g, b);
@@ -262,6 +370,11 @@ export class ColorProcessor {
     gl.uniform1f(this.u.u_lutAmt, lut ? a.lutIntensity : 0);
     gl.uniform1f(this.u.u_lutSize, lut?.size ?? 2);
     gl.uniform1f(this.u.u_vig, a.vignette / 100);
+    const pg = proParams(a);
+    gl.uniform3f(this.u.u_lvl, pg.bp, pg.wp, pg.vib);
+    gl.uniform3fv(this.u.u_whS, pg.wheels[0]); gl.uniform3fv(this.u.u_whM, pg.wheels[1]); gl.uniform3fv(this.u.u_whH, pg.wheels[2]);
+    gl.uniform1fv(this.u.u_hslH, pg.hslH); gl.uniform1fv(this.u.u_hslS, pg.hslS); gl.uniform1fv(this.u.u_hslL, pg.hslL);
+    gl.uniform1f(this.u.u_hslOn, pg.hslOn ? 1 : 0);
     gl.uniform1f(this.u.u_sharp, (a.sharpen ?? 0) / 100);
     // one output pixel in source texture coordinates
     gl.uniform2f(this.u.u_texel, sw / srcW / w, sh / srcH / h);

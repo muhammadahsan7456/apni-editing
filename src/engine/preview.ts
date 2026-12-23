@@ -253,7 +253,7 @@ export class PreviewEngine {
       if (v && (v.readyState < 2 || v.seeking) && this.hasDrawn) return;
     }
     this.hasDrawn = true;
-    drawFrame(ctx, W, H, project, this.time, (clip) => {
+    const source = (clip: Parameters<Parameters<typeof drawFrame>[5]>[0]) => {
       if (clip.type === 'image') {
         const img = this.images.get(clip.assetId);
         return img && typeof img !== 'string' ? { image: img, width: img.width, height: img.height } : null;
@@ -262,8 +262,29 @@ export class PreviewEngine {
       const v = p?.el as HTMLVideoElement | undefined;
       if (!v || v.readyState < 2 || !v.videoWidth) return null;
       return { image: v, width: v.videoWidth, height: v.videoHeight };
-    }, { color: this.colorProcessor() });
+    };
+    drawFrame(ctx, W, H, project, this.time, source, { color: this.colorProcessor() });
+    if (this.compare) {
+      // before/after: the left half shows the clips without colour work or effects
+      ctx.save();
+      ctx.beginPath(); ctx.rect(0, 0, W / 2, H); ctx.clip();
+      drawFrame(ctx, W, H, project, this.time, source, { original: true });
+      ctx.restore();
+      ctx.save();
+      ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fillRect(W / 2 - 1, 0, 2, H);
+      ctx.font = `${Math.max(10, Math.round(H / 32))}px system-ui, sans-serif`; ctx.textBaseline = 'top';
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      const pad = Math.round(H / 60), bh = Math.round(H / 22);
+      ctx.fillRect(pad, pad, Math.round(H / 7), bh); ctx.fillRect(W - pad - Math.round(H / 7), pad, Math.round(H / 7), bh);
+      ctx.fillStyle = '#fff'; ctx.fillText('Before', pad * 1.6, pad * 1.4); ctx.fillText('After', W - pad - Math.round(H / 7) + pad * 0.6, pad * 1.4);
+      ctx.restore();
+    }
   }
+
+  private compare = false;
+  /** Split-screen before/after in the preview (never affects export). */
+  setCompare(on: boolean) { this.compare = on; this.render(); }
+  get comparing() { return this.compare; }
 
   destroy() {
     this.pause();

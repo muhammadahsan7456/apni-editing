@@ -38,6 +38,14 @@ export interface Adjustments {
   tint: number; // -100 (green) .. 100 (magenta)
   highlights: number; // -100..100
   shadows: number; // -100..100
+  /** v1.1 colour workspace (optional in older projects; migration fills neutral values) */
+  whites: number; // -100..100 white point
+  blacks: number; // -100..100 black point
+  vibrance: number; // -100..100 saturation that protects already-saturated colours
+  /** HSL per colour band: red, yellow, green, cyan, blue, magenta. Hue in degrees (-30..30), sat/lum -100..100. */
+  hsl: { h: number[]; s: number[]; l: number[] };
+  /** Colour wheels: [hue degrees 0..360, amount 0..100] for shadows, midtones, highlights. */
+  wheels: { shadows: [number, number]; midtones: [number, number]; highlights: [number, number] };
   red: number; // -100..100 channel gain
   green: number;
   blue: number;

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Play, Pause, SkipBack, SkipForward, Maximize2, ChevronFirst, ChevronLast, Frame, Upload, Loader2 } from 'lucide-react';
+import { Play, Pause, SkipBack, SkipForward, Maximize2, ChevronFirst, ChevronLast, Frame, Upload, Loader2, SplitSquareHorizontal } from 'lucide-react';
 import { useProject } from '../../stores/editorStore';
 import { projectDuration } from '../../engine/timeline';
 import { formatTime } from '../../utils/format';
@@ -18,6 +18,8 @@ export function Preview() {
   const fileInput = useRef<HTMLInputElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [safe, setSafe] = useState(false);
+  const [compare, setCompare] = useState(false);
+  useEffect(() => () => engine.setCompare(false), [engine]);
   const [drag, setDrag] = useState(false);
   const { busy, run: importFiles } = useImport(() => engine.currentTime);
 
@@ -94,6 +96,7 @@ export function Preview() {
           <div className="order-2 ml-auto flex items-center justify-end gap-0.5 @lg:order-3">
             <span className="mr-1 hidden font-mono text-[10px] text-ink-500 @md:inline">{W}×{H}</span>
             <TBtn label="Safe zones" pressed={safe} onClick={() => setSafe((v) => !v)}><Frame size={15} /></TBtn>
+            <TBtn label="Before / after" pressed={compare} onClick={() => { const on = !compare; setCompare(on); engine.setCompare(on); }}><SplitSquareHorizontal size={15} /></TBtn>
             <TBtn label="Fullscreen preview" onClick={() => canvas.current?.requestFullscreen?.()}><Maximize2 size={15} /></TBtn>
           </div>
         </div>

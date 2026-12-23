@@ -14,6 +14,7 @@ import { sanitizeText, formatTime } from '../../utils/format';
 import { usePlayback, useEngine } from './context';
 import { useLive } from './useLive';
 import { CurveEditor } from './CurveEditor';
+import { ColorWheel } from './ColorWheel';
 import { importLutFile } from '../media/importMedia';
 import { toast } from '../../components/ui/toastStore';
 
@@ -181,8 +182,21 @@ function ColorProps({ clip, project }: { clip: VisualClip; project: Project }) {
             <Slider label="Tint" value={a.tint} min={-100} max={100} onChange={(v) => adj({ tint: v })} onCommit={commit} />
             <Slider label="Highlights" value={a.highlights} min={-100} max={100} onChange={(v) => adj({ highlights: v })} onCommit={commit} />
             <Slider label="Shadows" value={a.shadows} min={-100} max={100} onChange={(v) => adj({ shadows: v })} onCommit={commit} />
+            <Slider label="Whites" value={a.whites ?? 0} min={-100} max={100} onChange={(v) => adj({ whites: v })} onCommit={commit} />
+            <Slider label="Blacks" value={a.blacks ?? 0} min={-100} max={100} onChange={(v) => adj({ blacks: v })} onCommit={commit} />
+            <Slider label="Vibrance" value={a.vibrance ?? 0} min={-100} max={100} onChange={(v) => adj({ vibrance: v })} onCommit={commit} />
             <Slider label="Vignette" value={a.vignette} min={0} max={100} onChange={(v) => adj({ vignette: v })} onCommit={commit} />
           </Section>
+          <Section title="Colour wheels" action={<button className="text-[11px] text-ink-400 hover:text-white" onClick={() => apply((p) => updateClip<VisualClip>(p, clip.id, { adjustments: { ...clip.adjustments, wheels: defaultAdjustments().wheels } }))}>Reset</button>}>
+            <div className="grid grid-cols-3 gap-2">
+              {(['shadows', 'midtones', 'highlights'] as const).map((k) => (
+                <ColorWheel key={k} label={k[0].toUpperCase() + k.slice(1)} value={(a.wheels ?? defaultAdjustments().wheels)[k]}
+                  onChange={(v) => adj({ wheels: { ...(a.wheels ?? defaultAdjustments().wheels), [k]: v } })} onCommit={commit} />
+              ))}
+            </div>
+            <p className="text-[10px] text-ink-500">Drag towards a colour to tint that range. Arrow keys nudge, double-click resets.</p>
+          </Section>
+          <HslSection clip={clip} />
           <Section title="RGB channels">
             <Slider label="Red" value={a.red} min={-100} max={100} onChange={(v) => adj({ red: v })} onCommit={commit} />
             <Slider label="Green" value={a.green} min={-100} max={100} onChange={(v) => adj({ green: v })} onCommit={commit} />
@@ -205,6 +219,38 @@ function ColorProps({ clip, project }: { clip: VisualClip; project: Project }) {
         </>
       )}
     </>
+  );
+}
+
+const HSL_BANDS = [
+  { name: 'Red', color: '#ef4444' }, { name: 'Yellow', color: '#eab308' }, { name: 'Green', color: '#22c55e' },
+  { name: 'Cyan', color: '#06b6d4' }, { name: 'Blue', color: '#3b82f6' }, { name: 'Magenta', color: '#d946ef' },
+];
+
+function HslSection({ clip }: { clip: VisualClip }) {
+  const [band, setBand] = useState(0);
+  const { live, commit } = useLive();
+  const apply = useEditor((s) => s.apply);
+  const hsl = clip.adjustments.hsl ?? defaultAdjustments().hsl;
+  const set = (ch: 'h' | 's' | 'l', v: number) => {
+    const next = { ...hsl, [ch]: hsl[ch].map((x, i) => (i === band ? v : x)) };
+    live((p) => updateClip<VisualClip>(p, clip.id, { adjustments: { ...clip.adjustments, hsl: next } }));
+  };
+  const changed = (i: number) => hsl.h[i] || hsl.s[i] || hsl.l[i];
+  return (
+    <Section title="HSL" action={<button className="text-[11px] text-ink-400 hover:text-white" onClick={() => apply((p) => updateClip<VisualClip>(p, clip.id, { adjustments: { ...clip.adjustments, hsl: defaultAdjustments().hsl } }))}>Reset</button>}>
+      <div className="grid grid-cols-6 gap-1" role="group" aria-label="Colour band">
+        {HSL_BANDS.map((b, i) => (
+          <button key={b.name} aria-label={b.name} aria-pressed={band === i} title={b.name} onClick={() => setBand(i)}
+            className={`relative h-7 rounded-md border ${band === i ? 'border-white' : 'border-transparent'}`} style={{ background: b.color }}>
+            {changed(i) ? <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-white" aria-hidden /> : null}
+          </button>
+        ))}
+      </div>
+      <Slider label={`${HSL_BANDS[band].name} hue`} value={hsl.h[band]} min={-30} max={30} step={1} unit="°" onChange={(v) => set('h', v)} onCommit={commit} />
+      <Slider label={`${HSL_BANDS[band].name} saturation`} value={hsl.s[band]} min={-100} max={100} onChange={(v) => set('s', v)} onCommit={commit} />
+      <Slider label={`${HSL_BANDS[band].name} luminance`} value={hsl.l[band]} min={-100} max={100} onChange={(v) => set('l', v)} onCommit={commit} />
+    </Section>
   );
 }
 

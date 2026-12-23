@@ -4,7 +4,7 @@
  * guarantees that what you see in the preview is what gets exported.
  */
 import type { Adjustments, Project, TextClip, VisualClip } from '../types/project';
-import { clipDuration, isActiveAt } from './timeline';
+import { clipDuration, defaultAdjustments, isActiveAt } from './timeline';
 import { animatedAdjustments, textState, transitionFx, visualState, type TransitionFx } from './animation';
 import { needsGrading, type ColorProcessor } from './color';
 
@@ -19,6 +19,8 @@ export interface FrameSource {
 export interface RenderOptions {
   /** GPU colour pass; when missing or unavailable, colour grading is skipped. */
   color?: ColorProcessor | null;
+  /** Draw clips without any colour adjustments or effects (before/after compare in the preview). */
+  original?: boolean;
 }
 
 export const FILTER_PRESETS = ['none', 'mono', 'sepia', 'warm', 'cool', 'vivid', 'fade', 'noir', 'golden', 'teal-orange', 'vintage'] as const;
@@ -107,7 +109,7 @@ export function drawVisualClip(ctx: Ctx2D, W: number, H: number, clip: VisualCli
   ctx.translate(W / 2 + vs.x * k + fx.dx * W, H / 2 + vs.y * k + fx.dy * H);
   ctx.rotate(((rotation + vs.angle) * Math.PI) / 180);
   if (flipH) ctx.scale(-1, 1);
-  const base = animatedAdjustments(clip, local);
+  const base = opts.original ? ORIGINAL : animatedAdjustments(clip, local);
   const adj = fx.blur > 0 ? { ...base, blur: base.blur + fx.blur * (H / 1080) } : base;
   ctx.filter = buildFilter(adj);
   const graded = opts.color && needsGrading(adj)
@@ -126,6 +128,8 @@ export function drawVisualClip(ctx: Ctx2D, W: number, H: number, clip: VisualCli
   }
   ctx.restore();
 }
+
+const ORIGINAL = defaultAdjustments();
 
 /** Opacity / offset / visible characters for a text clip's built-in animation at local time. */
 export function textAnimationState(clip: TextClip, t: number) {

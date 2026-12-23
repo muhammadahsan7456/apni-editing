@@ -42,6 +42,10 @@ export function migrateProject(p: Project): Project {
     if (c.type === 'video' || c.type === 'image') {
       const adj = Object.assign(defaultAdjustments(), c.adjustments);
       adj.curves = Object.assign(identityCurves(), c.adjustments?.curves ?? {});
+      const d = defaultAdjustments();
+      const six = (v: unknown, def: number[]) => (Array.isArray(v) && v.length === 6 && v.every((x) => typeof x === 'number') ? v : def);
+      adj.hsl = { h: six(c.adjustments?.hsl?.h, d.hsl.h), s: six(c.adjustments?.hsl?.s, d.hsl.s), l: six(c.adjustments?.hsl?.l, d.hsl.l) };
+      adj.wheels = Object.assign(d.wheels, c.adjustments?.wheels ?? {});
       const tf = Object.assign(defaultTransform(), c.transform);
       const base = Object.assign({}, visual, c, { adjustments: adj, transform: tf });
       return c.type === 'video' ? Object.assign({ preservePitch: true }, base) as Clip : base as Clip;

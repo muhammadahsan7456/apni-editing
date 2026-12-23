@@ -27,6 +27,13 @@
 - Looks (filters), copy/paste grade and saved looks from v0.5 still apply. Effect order is fixed (light/colour → blur → glow → GPU grading) and documented.
 - Older projects open with the new fields at 0 (covered by a migration unit test).
 
+### Phase 5 — colour workspace
+- **Whites**, **Blacks** and **Vibrance** sliders (Color tab → White balance & tone).
+- **Colour wheels** for shadows, midtones and highlights: drag towards a colour, or use the arrow keys (← → hue, ↑ ↓ amount); double-click resets.
+- **HSL** per colour band (red, yellow, green, cyan, blue, magenta): hue shift, saturation and luminance; greys are protected.
+- **Before / after** split view in the preview toolbar (left = original without colour work or effects, right = graded). Preview only; never affects export.
+- Same maths on the GPU (WebGL2 shader) and the CPU fallback (unit-tested twin), so preview and export match; saved looks and copy/paste grade include the new controls. Older projects open with neutral values.
+
 ## UI/UX redesign (after 1.0.0-rc.1)
 Changed — design system
 - Neutral professional greys, semantic colour tokens (app, panel, raised, line, text, accent, selection, track colours, states) and documented z-index layers in `src/styles/index.css`; solid accent buttons (no gradients or glow), 6 px radius, slim sliders.
