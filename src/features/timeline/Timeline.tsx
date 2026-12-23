@@ -2,11 +2,12 @@ import { memo, useEffect, useMemo, useRef, type PointerEvent as RPointerEvent } 
 import {
   Scissors, Trash2, Copy, ZoomIn, ZoomOut, Eye, EyeOff, Volume2, VolumeX, Plus, ChevronLeft, ChevronRight, Magnet, Type, Film, Music2, X, Lock, Unlock, Headphones, ChevronUp, ChevronDown, ArrowLeftToLine, Captions, Maximize, MoveHorizontal, Link2, Unlink2, MoreVertical, Pencil,
 } from 'lucide-react';
+import { toast } from '../../components/ui/toastStore';
 import type { Clip, MediaAsset, Project, Track } from '../../types/project';
 import { useEditor, useProject } from '../../stores/editorStore';
 import { useSettings } from '../../stores/settingsStore';
 import { create } from 'zustand';
-import { clipDuration, clipEnd, moveClip, moveClips, projectDuration, trimClip, rippleTrim, addTrack, removeTrack, updateTrack, closeGaps, moveTrack, resolveOverlap, updateClip } from '../../engine/timeline';
+import { clipDuration, clipEnd, moveClip, moveClips, projectDuration, trimClip, rippleTrim, detachAudio, addTrack, removeTrack, updateTrack, closeGaps, moveTrack, resolveOverlap, updateClip } from '../../engine/timeline';
 import { useEngine, usePlayback } from '../editor/context';
 import { useMinWidth } from '../../hooks/useBreakpoint';
 import { MenuPopup, type MenuEntry } from '../../components/ui/Menu';
@@ -155,6 +156,13 @@ function ClipMenu() {
     { label: 'Split at playhead', shortcut: 'S', icon: <Scissors size={14} />, disabled: t.locked, onSelect: () => splitAtPlayhead(engine) },
     { label: many ? `Duplicate ${n} clips` : 'Duplicate', shortcut: 'Ctrl+D', icon: <Copy size={14} />, disabled: t.locked, onSelect: duplicateSelected },
     ...(canMute && !many ? [{ label: c.muted ? 'Unmute clip' : 'Mute clip', icon: c.muted ? <Volume2 size={14} /> : <VolumeX size={14} />, disabled: t.locked, onSelect: () => useEditor.getState().apply((pr) => updateClip(pr, c.id, { muted: !c.muted })) }] : []),
+    ...(c.type === 'video' && !c.muted && !t.locked && useEditor.getState().history?.present.assets.find((x) => x.id === c.assetId)?.hasAudio
+      ? [{ label: 'Detach audio', icon: <Music2 size={14} />, onSelect: () => {
+        const st = useEditor.getState();
+        let id: string | null = null;
+        st.apply((pr) => { const r = detachAudio(pr, c.id); id = r.audioId; return r.project; });
+        if (id) { st.select(id); toast.success('Audio detached to its own clip. The video clip is muted and both are grouped.'); }
+      } } as MenuEntry] : []),
     ...(many ? [{ label: `Group ${n} clips`, shortcut: 'Ctrl+G', icon: <Link2 size={14} />, onSelect: groupSelected } as MenuEntry] : []),
     ...(c.groupId ? [{ label: 'Ungroup', shortcut: 'Ctrl+Shift+G', icon: <Unlink2 size={14} />, onSelect: ungroupSelected } as MenuEntry] : []),
     { label: 'Select all clips', shortcut: 'Ctrl+A', onSelect: selectAll },

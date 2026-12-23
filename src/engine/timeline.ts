@@ -616,3 +616,72 @@ export function speedRamp(p: Project, clipId: string, from: number, to: number, 
   });
   return { project, ids: segs.map((x) => x.id) };
 }
+
+export const defaultAudioFx = () => ({ eq: { low: 0, mid: 0, high: 0 }, cleanup: false, duck: 0 });
+
+const duckCache = new WeakMap<Project, [number, number][]>();
+/** Time ranges where some other audible clip (not itself ducking) plays: what ducking listens to. */
+export function duckSources(p: Project): [number, number][] {
+  const hit = duckCache.get(p);
+  if (hit) return hit;
+  const audible = audibleTrackIds(p);
+  const withAudio = new Set(p.assets.filter((a) => a.hasAudio).map((a) => a.id));
+  const out: [number, number][] = [];
+  for (const t of p.tracks) {
+    if (!audible.has(t.id)) continue;
+    for (const c of t.clips) {
+      if ((c.type !== 'video' && c.type !== 'audio') || c.muted || c.volume <= 0 || !withAudio.has(c.assetId) || (c.audioFx?.duck ?? 0) > 0) continue;
+      out.push([c.start, clipEnd(c)]);
+    }
+  }
+  duckCache.set(p, out);
+  return out;
+}
+
+const DUCK_RAMP = 0.3;
+/** Gain multiplier for a ducking clip at time t: 1 when nothing else plays, down by `duck` dB while it does (0.3 s ramps). */
+export function duckFactor(p: Project, c: VideoClip | AudioClip, t: number): number {
+  const db = c.audioFx?.duck ?? 0;
+  if (db <= 0) return 1;
+  let amt = 0;
+  for (const [a, b] of duckSources(p)) {
+    const d = t < a ? a - t : t > b ? t - b : 0;
+    if (d < DUCK_RAMP) amt = Math.max(amt, 1 - d / DUCK_RAMP);
+    if (amt >= 1) break;
+  }
+  return 1 - amt * (1 - Math.pow(10, -db / 20));
+}
+
+/**
+ * Detach audio: put the video clip's sound on an audio track as its own clip (same timing, speed,
+ * volume, fades and automation), mute the video clip, and group the two so they stay in sync.
+ */
+export function detachAudio(p: Project, clipId: string): { project: Project; audioId: string | null } {
+  const f = findClip(p, clipId);
+  if (!f || f.clip.type !== 'video' || f.track.locked) return { project: p, audioId: null };
+  const v = f.clip;
+  const asset = p.assets.find((a) => a.id === v.assetId);
+  if (!asset?.hasAudio || v.muted) return { project: p, audioId: null };
+  let proj = p;
+  let track = proj.tracks.find((t) => t.type === 'audio' && !t.locked && !t.clips.some((c) => c.start < clipEnd(v) - 1e-6 && clipEnd(c) > v.start + 1e-6));
+  if (!track) { proj = addTrack(proj, 'audio'); track = proj.tracks.filter((t) => t.type === 'audio').at(-1)!; }
+  const g = v.groupId ?? uid('grp');
+  const audioId = uid('clip');
+  const a: AudioClip = {
+    id: audioId, type: 'audio', assetId: v.assetId, start: v.start, in: v.in, out: v.out, speed: v.speed,
+    volume: v.volume, muted: false, fadeIn: v.fadeIn, fadeOut: v.fadeOut, preservePitch: v.preservePitch,
+    volumeKeys: v.volumeKeys ? structuredClone(v.volumeKeys) : undefined, audioFx: v.audioFx ? structuredClone(v.audioFx) : undefined, groupId: g,
+  };
+  const tid = track.id;
+  return {
+    project: touch({
+      ...proj,
+      tracks: proj.tracks.map((t) => {
+        if (t.id === f.track.id) return { ...t, clips: t.clips.map((c) => (c.id === v.id ? { ...v, muted: true, groupId: g } : c)) };
+        if (t.id === tid) return sortClips({ ...t, clips: [...t.clips, a] });
+        return t;
+      }),
+    }),
+    audioId,
+  };
+}

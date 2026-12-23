@@ -7,6 +7,7 @@ import type { Adjustments, Project, TextClip, VisualClip } from '../types/projec
 import { clipDuration, defaultAdjustments, isActiveAt } from './timeline';
 import { animatedAdjustments, textState, transitionFx, visualState, type TransitionFx } from './animation';
 import { needsGrading, type ColorProcessor } from './color';
+import { wordTimings } from './subtitles';
 
 export type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -205,7 +206,30 @@ export function drawTextClip(ctx: Ctx2D, W: number, H: number, clip: TextClip, t
   }
   ctx.fillStyle = clip.color;
   lines.forEach((l, i) => ctx.fillText(l, 0, top + i * lh));
+  if (clip.highlight && st.chars >= clip.text.length) drawWordHighlight(ctx, clip, lines, top, lh, local);
   ctx.restore();
+}
+
+/** Karaoke / current-word highlight: redraw the spoken words in the highlight colour. */
+function drawWordHighlight(ctx: Ctx2D, clip: TextClip, lines: string[], top: number, lh: number, local: number) {
+  const hl = clip.highlight!;
+  const words = wordTimings(clip.text, clipDuration(clip));
+  const space = ctx.measureText(' ').width;
+  ctx.shadowColor = 'transparent';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = hl.color;
+  lines.forEach((line, li) => {
+    const lw = ctx.measureText(line).width;
+    let x = clip.align === 'center' ? -lw / 2 : clip.align === 'right' ? -lw : 0;
+    const lead = line.length - line.trimStart().length;
+    if (lead) x += ctx.measureText(line.slice(0, lead)).width;
+    for (const w of words.filter((x0) => x0.line === li)) {
+      const ww = ctx.measureText(w.word).width;
+      const on = hl.mode === 'karaoke' ? local >= w.start : local >= w.start && local < w.end;
+      if (on) ctx.fillText(w.word, x, top + li * lh);
+      x += ww + space;
+    }
+  });
 }
 
 function roundRect(ctx: Ctx2D, x: number, y: number, w: number, h: number, r: number) {

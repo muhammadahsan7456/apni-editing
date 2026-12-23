@@ -21,8 +21,8 @@ React 19 + TypeScript + Vite 7 + Tailwind v4 · Zustand stores (`editorStore` wi
 | Transitions fade/dissolve/slide×4/wipe/zoom/blur | ✅ | blur added in Phase 4 |
 | Effects studio: searchable stack with enable/disable/remove/reset; blur, sharpen, glow, vignette, brightness, exposure, contrast, saturation, hue, grayscale, sepia; looks | ✅ | Phase 4; user-reorderable stack not offered (fixed render order) |
 | Colour: temperature, tint, exposure, brightness, contrast, highlights, shadows, whites, blacks, saturation, vibrance, RGB, HSL bands, colour wheels, curves, LUT, before/after, looks | ✅ | Phase 5 |
-| Audio: waveform, volume, fades, automation, mute/solo | ✅ | EQ, ducking, noise reduction, extract/replace audio ⛔ (Phase 6) |
-| Subtitles: consent, local Whisper, edit, shift, styles, SRT in/out, burn-in | ✅ | fonts list, word highlight/karaoke (needs word timestamps), multiple subtitle tracks, offline/interrupted download UX 🟡 (Phase 7) |
+| Audio: waveform, volume, fades, automation, mute/solo, pitch-preserving speed, EQ, basic clean-up filter, ducking, detach/replace audio | ✅ | Phase 6 |
+| Subtitles: consent, local Whisper, edit, split/merge/add, shift, styles + presets, fonts, animation, karaoke/word highlight (estimated timing), speaker labels, SRT in/out, burn-in | ✅ | Phase 7; diarisation not feasible; one subtitle track |
 | Smart tools: silence + scene detection | ✅ | smart reframe/background removal 🧪 (Phase 8) |
 | Text: fonts, weight, outline, shadow, bg, animation; stickers | ✅ | font upload, letter/line spacing, lower-third presets, shapes ⛔ (Phase 9) |
 | Crop, transform, PiP via overlay tracks | ✅ | masks, chroma key ⛔ (Phase 10) |

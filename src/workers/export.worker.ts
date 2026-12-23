@@ -11,7 +11,8 @@ import {
 } from 'mediabunny';
 import type { AudioClip, Project, VideoClip, VisualClip } from '../types/project';
 import { drawFrame, type FrameSource } from '../engine/render';
-import { audibleTrackIds, clipEnd, clipGainAt, projectDuration } from '../engine/timeline';
+import { audibleTrackIds, clipEnd, clipGainAt, duckFactor, projectDuration } from '../engine/timeline';
+import { FilterChain, fxChain } from '../utils/biquad';
 import { ColorProcessor } from '../engine/color';
 import { parseCube } from '../utils/lut';
 import { timeStretch } from '../utils/timestretch';
@@ -62,6 +63,7 @@ self.onmessage = async (e: MessageEvent<ExportRequest | { type: 'cancel' }>) => 
   }
   canceled = false;
   stretched.clear();
+  chains.clear();
   try {
     await runExport(e.data);
   } catch (err) {
@@ -163,7 +165,17 @@ async function runExport(req: ExportRequest) {
       const R = new Float32Array(n);
       for (const c of audible) {
         if (clipEnd(c) <= wStart || c.start >= wEnd) continue;
-        await mixClipWindow(c, inputFor(c.assetId), L, R, wStart, wEnd);
+        const chain = filtersFor(c);
+        if (!chain && !(c.audioFx?.duck)) { await mixClipWindow(c, inputFor(c.assetId), L, R, wStart, wEnd); continue; }
+        // EQ / clean-up / ducking: mix this clip alone, process it, then add it to the window
+        const cL = new Float32Array(n), cR = new Float32Array(n);
+        await mixClipWindow(c, inputFor(c.assetId), cL, cR, wStart, wEnd);
+        if (chain) { chain.process(cL, 0); chain.process(cR, 1); }
+        const ducks = (c.audioFx?.duck ?? 0) > 0;
+        for (let i = 0; i < n; i++) {
+          const d = ducks ? duckFactor(project, c, wStart + i / SAMPLE_RATE) : 1;
+          L[i] += cL[i] * d; R[i] += cR[i] * d;
+        }
       }
       const planar = new Float32Array(n * 2);
       for (let i = 0; i < n; i++) {
@@ -335,6 +347,13 @@ async function decodeRange(track: InputAudioTrack, a: number, b: number): Promis
     }
   }
   return { sr, ch: out };
+}
+
+const chains = new Map<string, FilterChain | null>();
+/** One continuous filter chain per clip for the whole export (state carries across windows). */
+function filtersFor(c: VideoClip | AudioClip): FilterChain | null {
+  if (!chains.has(c.id)) { const f = new FilterChain(fxChain(c.audioFx), SAMPLE_RATE); chains.set(c.id, f.empty ? null : f); }
+  return chains.get(c.id)!;
 }
 
 async function stretchedFor(c: VideoClip | AudioClip, track: InputAudioTrack) {

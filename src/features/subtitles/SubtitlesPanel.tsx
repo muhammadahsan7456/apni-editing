@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Captions, Download, FileUp, Loader2, ShieldCheck, Trash2, X, Minus, Plus, Sparkles, AlignLeft, AlignCenter, AlignRight } from 'lucide-react';
-import type { AudioClip, Project, VideoClip } from '../../types/project';
+import { Captions, Download, FileUp, Loader2, ShieldCheck, Trash2, X, Minus, Plus, Sparkles, AlignLeft, AlignCenter, AlignRight, Scissors, Merge } from 'lucide-react';
+import type { AudioClip, Project, TextAnimation, VideoClip } from '../../types/project';
 import { useEditor, useProject } from '../../stores/editorStore';
 import { getMedia } from '../../services/storage';
 import { isModelCached, LANGUAGES, runSpeech, SPEECH_MODEL, speechSupported } from '../../services/transcribe';
 import {
-  clearSubtitles, currentSubtitleStyle, parseSrt, placeSubtitles, shiftSubtitles, sourceToTimeline, styleSubtitles,
+  addSubtitleAt, clearSubtitles, currentSubtitleStyle, mergeSubtitleWithNext, speakerOf, splitSubtitle, withSpeaker, parseSrt, placeSubtitles, shiftSubtitles, sourceToTimeline, styleSubtitles,
   subtitleClips, SUBTITLE_PRESETS, toCues, toSrt, type Segment, type SubtitleStyle,
 } from '../../engine/subtitles';
 import { updateClip, clipEnd } from '../../engine/timeline';
@@ -195,6 +195,20 @@ export function SubtitlesPanel() {
             <label className="flex items-center gap-2"><input type="checkbox" aria-label="Subtitle background box" checked={!!style.background} onChange={(e) => setStyle({ background: e.target.checked ? 'rgba(0,0,0,0.72)' : '' })} /> Box</label>
             <label className="flex items-center gap-2"><input type="checkbox" aria-label="Bold subtitles" checked={style.weight >= 600} onChange={(e) => setStyle({ weight: e.target.checked ? 700 : 400 })} /> Bold</label>
           </div>
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <label className="space-y-1"><span className="text-ink-400">Animation</span>
+              <select aria-label="Caption animation" className="field w-full" value={style.animation ?? 'none'} onChange={(e) => setStyle({ animation: e.target.value as TextAnimation })}>
+                <option value="none">None</option><option value="fade">Fade</option><option value="pop">Pop</option><option value="slide-up">Slide up</option><option value="typewriter">Typewriter</option>
+              </select></label>
+            <label className="space-y-1"><span className="text-ink-400">Word highlight</span>
+              <select aria-label="Word highlight" className="field w-full" value={style.highlight?.mode ?? ''} onChange={(e) => setStyle({ highlight: e.target.value ? { mode: e.target.value as 'karaoke' | 'word', color: style.highlight?.color ?? '#ffd400' } : null })}>
+                <option value="">Off</option><option value="karaoke">Karaoke (fill as spoken)</option><option value="word">Current word</option>
+              </select></label>
+          </div>
+          {style.highlight && (
+            <label className="flex items-center gap-2 text-xs text-ink-300">Highlight colour <input type="color" aria-label="Highlight colour" value={style.highlight.color} onChange={(e) => setStyle({ highlight: { ...style.highlight!, color: e.target.value } })} className="h-7 w-9 rounded border border-ink-700 bg-transparent" />
+              <span className="text-[10px] text-ink-500">Word timing is estimated from each subtitle's length.</span></label>
+          )}
         </fieldset>
       </section>
 
@@ -217,14 +231,28 @@ export function SubtitlesPanel() {
                 <TimeField label={`Subtitle ${i + 1} start`} value={c.start} onCommit={(v) => apply((p) => updateClip(p, c.id, { start: Math.max(0, Math.min(v, c.start + c.duration - 0.1)), duration: c.start + c.duration - Math.max(0, Math.min(v, c.start + c.duration - 0.1)) }))} />
                 <span>→</span>
                 <TimeField label={`Subtitle ${i + 1} end`} value={c.start + c.duration} onCommit={(v) => apply((p) => updateClip(p, c.id, { duration: Math.max(0.1, v - c.start) }))} />
-                <button className="ml-auto rounded p-0.5 text-ink-500 hover:bg-ink-800 hover:text-red-400" aria-label={`Delete subtitle ${i + 1}`} onClick={() => apply((p) => ({ ...p, tracks: p.tracks.map((t) => ({ ...t, clips: t.clips.filter((x) => x.id !== c.id) })) }))}><Trash2 size={11} /></button>
+                <button className="ml-auto rounded p-0.5 text-ink-500 hover:bg-ink-800 hover:text-white disabled:opacity-30" aria-label={`Split subtitle ${i + 1} at playhead`} title="Split at playhead"
+                  onClick={() => { const t = engine.currentTime; if (t > c.start + 0.1 && t < c.start + c.duration - 0.1) apply((p) => splitSubtitle(p, c.id, t)); else toast.info(`Move the playhead inside subtitle ${i + 1} to split it.`); }}><Scissors size={11} /></button>
+                <button className="rounded p-0.5 text-ink-500 hover:bg-ink-800 hover:text-white disabled:opacity-30" aria-label={`Merge subtitle ${i + 1} with next`} title="Merge with next" disabled={i === cues.length - 1}
+                  onClick={() => apply((p) => mergeSubtitleWithNext(p, c.id))}><Merge size={11} /></button>
+                <button className="rounded p-0.5 text-ink-500 hover:bg-ink-800 hover:text-red-400" aria-label={`Delete subtitle ${i + 1}`} onClick={() => apply((p) => ({ ...p, tracks: p.tracks.map((t) => ({ ...t, clips: t.clips.filter((x) => x.id !== c.id) })) }))}><Trash2 size={11} /></button>
               </div>
+              <input aria-label={`Subtitle ${i + 1} speaker`} placeholder="Speaker (optional)" defaultValue={speakerOf(c.text)} key={`sp-${c.text}`} maxLength={24}
+                className="mb-1 w-full rounded border border-transparent bg-transparent px-1 text-[10px] text-ink-300 outline-none hover:border-ink-700 focus:border-ember-500"
+                onBlur={(e) => { const v = withSpeaker(c.text, e.target.value); if (v !== c.text) apply((p) => updateClip(p, c.id, { text: v })); }}
+                onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
               <textarea aria-label={`Subtitle ${i + 1} text`} rows={Math.min(3, c.text.split('\n').length)} defaultValue={c.text} key={c.text}
                 onBlur={(e) => { const v = e.target.value.trim().slice(0, 500); if (v && v !== c.text) apply((p) => updateClip(p, c.id, { text: v })); }}
                 className="w-full resize-none rounded-md border border-transparent bg-transparent px-1 text-xs leading-snug text-ink-100 outline-none focus:border-ink-600" />
             </li>
           ))}
         </ol>
+        <button className="btn-secondary w-full" onClick={() => {
+          const t = engine.currentTime;
+          let id: string | null = null;
+          apply((p) => { const r = addSubtitleAt(p, t); id = r.id; return r.project; });
+          if (id) useEditor.getState().select(id); else toast.info('A subtitle already covers the playhead. Move the playhead to a gap.');
+        }}><Plus size={13} /> Add subtitle at playhead</button>
         <div className="grid grid-cols-2 gap-2">
           <button className="btn-secondary" onClick={() => srtInput.current?.click()}><FileUp size={13} /> Import .srt</button>
           <button className="btn-secondary" disabled={!cues.length} onClick={exportSrt}><Download size={13} /> Export .srt</button>

@@ -118,6 +118,8 @@ export interface VideoClip extends ClipBase, VisualProps {
   preservePitch: boolean;
   /** Volume automation: v = volume (0..2) at t seconds from the clip start. Overrides `volume` when set. */
   volumeKeys?: Keyframe[];
+  /** Audio studio (optional): EQ, basic clean-up and ducking. */
+  audioFx?: AudioFx;
   adjustments: Adjustments;
   transform: Transform;
 }
@@ -143,6 +145,17 @@ export interface AudioClip extends ClipBase {
   fadeOut: number;
   preservePitch: boolean;
   volumeKeys?: Keyframe[];
+  audioFx?: AudioFx;
+}
+
+/** Per-clip audio processing, identical in preview (Web Audio) and export (same biquad maths). */
+export interface AudioFx {
+  /** 3-band EQ in dB (-12..12): low shelf 120 Hz, peak 1 kHz, high shelf 8 kHz. */
+  eq: { low: number; mid: number; high: number };
+  /** Basic clean-up: high-pass 80 Hz (rumble) + low-pass 12 kHz (hiss). Not AI noise removal. */
+  cleanup: boolean;
+  /** Lower this clip by this many dB (0..24) while other audio plays (time-based ducking). */
+  duck: number;
 }
 
 export type TextAnimation = 'none' | 'fade' | 'slide-up' | 'pop' | 'typewriter';
@@ -168,6 +181,8 @@ export interface TextClip extends ClipBase, VisualProps {
   angle: number; // degrees
   scale: number;
   opacity: number; // 0..1
+  /** Word highlighting for captions: 'karaoke' fills words as they are spoken, 'word' lights only the current word. */
+  highlight?: { mode: 'karaoke' | 'word'; color: string } | null;
 }
 
 export type Clip = VideoClip | AudioClip | TextClip | ImageClip;

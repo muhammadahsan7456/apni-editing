@@ -11,6 +11,11 @@ Honest list of what Apni Editing does not do (yet), and why. Updated as the miss
 - The effects stack renders in a fixed order (light and colour adjustments, blur, glow, then GPU grading such as temperature, curves and LUTs); effects cannot be dragged into a custom order.
 - Blur radius is in project pixels, so a small preview shows the same relative softness as the export only approximately.
 
+## Audio
+- "Reduce rumble and hiss" is a fixed high-pass/low-pass filter, not AI noise removal; it cannot remove noise that overlaps the voice band.
+- Ducking reacts to where other clips are on the timeline, not to actual speech, so it also ducks during silent parts of those clips.
+- The preview's EQ is played by the browser's audio engine; the export applies the same formulas itself. Automated tests measure the exported audio; the preview sound is not measured automatically.
+
 ## Browsers
 - Export needs WebCodecs (Chrome/Edge 94+, Firefox 130+ desktop). Safari is not tested.
 - Linux Chromium/Firefox encode audio as Opus; AAC is used only where the browser provides an AAC encoder (Windows/macOS Chrome/Edge usually do). Not yet verified on Windows.
@@ -21,4 +26,6 @@ Honest list of what Apni Editing does not do (yet), and why. Updated as the miss
 - Undo history is kept in memory only and is lost when the page is closed.
 
 ## Subtitles
-- Speech recognition runs on the device with Whisper Base (~77 MB, downloaded once after consent). Accuracy for Urdu and noisy audio is limited; there is no speaker diarisation or word-level highlighting yet.
+- Speech recognition runs on the device with Whisper Base (~77 MB, downloaded once after consent). Accuracy for Urdu and noisy audio is limited.
+- Word highlighting (karaoke) uses estimated word timing (each word gets time in proportion to its length), not real word timestamps from the model.
+- Speaker labels are typed by hand; automatic speaker detection (diarisation) is not available offline in the browser at a usable size.

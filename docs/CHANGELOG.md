@@ -34,6 +34,19 @@
 - **Before / after** split view in the preview toolbar (left = original without colour work or effects, right = graded). Preview only; never affects export.
 - Same maths on the GPU (WebGL2 shader) and the CPU fallback (unit-tested twin), so preview and export match; saved looks and copy/paste grade include the new controls. Older projects open with neutral values.
 
+### Phase 6 — audio studio
+- **Equalizer** per clip (Audio tab): Low 120 Hz shelf, Mid 1 kHz bell, High 8 kHz shelf (±12 dB) with presets Flat, Voice boost, Bass boost, Bright.
+- **Reduce rumble and hiss**: a basic 80 Hz high-pass + 12 kHz low-pass. Clearly labelled as a filter, not AI noise removal.
+- **Ducking**: "Duck under other audio" lowers a clip (e.g. music) by up to 24 dB whenever another audible clip plays, with 0.3 s ramps. Based on clip timing, not speech detection.
+- **Detach audio** (clip menu or Audio tab): the video's sound becomes its own audio clip (same timing, speed, volume, fades, automation); the video clip is muted and both are grouped. Replace audio = detach (or mute) and drop new audio on the timeline.
+- Preview uses Web Audio BiquadFilterNodes; export uses the same cookbook formulas in a stateful filter chain (unit-tested against the target gains), so what you hear is what you export.
+
+### Phase 7 — caption studio
+- **Karaoke** and **Current word** highlighting with a highlight colour (Subtitles → Style → Word highlight), plus new **Karaoke** and **Word pop** presets. Word timing is estimated from each subtitle's length (labelled in the app).
+- **Caption animation** for all subtitles: Fade, Pop, Slide up, Typewriter.
+- **Cue editing**: split a subtitle at the playhead, merge with the next, add a subtitle at the playhead (fits into the gap), and an optional **speaker label** per subtitle ("Name: " prefix, kept in SRT export).
+- Existing on-device Whisper generation (consent, progress, offline handling), style controls, timing fields, sync shift and SRT import/export are unchanged.
+
 ## UI/UX redesign (after 1.0.0-rc.1)
 Changed — design system
 - Neutral professional greys, semantic colour tokens (app, panel, raised, line, text, accent, selection, track colours, states) and documented z-index layers in `src/styles/index.css`; solid accent buttons (no gradients or glow), 6 px radius, slim sliders.

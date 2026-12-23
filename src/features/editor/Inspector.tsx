@@ -6,7 +6,7 @@ import type {
 } from '../../types/project';
 import { useEditor, useProject } from '../../stores/editorStore';
 import { useSettings } from '../../stores/settingsStore';
-import { addCrossDissolve, clipDuration, defaultAdjustments, defaultTransform, findClip, identityCurves, setSpeed, speedRamp, updateClip } from '../../engine/timeline';
+import { addCrossDissolve, clipDuration, defaultAdjustments, defaultAudioFx, defaultTransform, detachAudio, findClip, identityCurves, setSpeed, speedRamp, updateClip } from '../../engine/timeline';
 import { ease, keyframeAt, removeKeyframe, setKeyframe, valueAt } from '../../engine/animation';
 import { Slider } from '../../components/ui/Slider';
 import { Tabs } from '../../components/ui/Tabs';
@@ -471,6 +471,7 @@ function AudioProps({ clip, hasAudio }: { clip: VideoClip | AudioClip; hasAudio:
   const max = clipDuration(clip) / 2;
   if (clip.type === 'video' && !hasAudio) return <Section title="Audio"><p className="text-xs text-ink-500">This clip has no audio track.</p></Section>;
   return (
+    <>
     <Section title="Audio">
       {clip.type === 'audio' && <>
         <Slider label="Speed" value={clip.speed} min={0.25} max={4} step={0.05} format={(v) => `${v.toFixed(2)}x`} onChange={(v) => live((p) => setSpeed(p, clip.id, v))} onCommit={commit} />
@@ -487,6 +488,57 @@ function AudioProps({ clip, hasAudio }: { clip: VideoClip | AudioClip; hasAudio:
       <Slider label="Fade out" value={Math.min(clip.fadeOut, max)} min={0} max={Math.max(0.1, Math.min(5, max))} step={0.1} unit="s" onChange={(v) => live((p) => updateClip(p, clip.id, { fadeOut: v }))} onCommit={commit} />
       <VolumeAutomation clip={clip} />
     </Section>
+    <AudioStudio clip={clip} />
+    </>
+  );
+}
+
+const EQ_PRESETS: { name: string; eq: { low: number; mid: number; high: number } }[] = [
+  { name: 'Flat', eq: { low: 0, mid: 0, high: 0 } },
+  { name: 'Voice boost', eq: { low: -4, mid: 3, high: 2 } },
+  { name: 'Bass boost', eq: { low: 6, mid: 0, high: 0 } },
+  { name: 'Bright', eq: { low: 0, mid: 0, high: 5 } },
+];
+
+function AudioStudio({ clip }: { clip: VideoClip | AudioClip }) {
+  const { live, commit } = useLive();
+  const apply = useEditor((s) => s.apply);
+  const fx = clip.audioFx ?? defaultAudioFx();
+  const set = (patch: Partial<typeof fx>, now = false) => {
+    const fn = (p: Project) => updateClip(p, clip.id, { audioFx: { ...fx, ...patch } } as Partial<Clip>);
+    if (now) apply(fn); else live(fn);
+  };
+  const eq = (k: 'low' | 'mid' | 'high', v: number) => set({ eq: { ...fx.eq, [k]: v } });
+  const detach = () => {
+    const st = useEditor.getState();
+    let id: string | null = null;
+    st.apply((p) => { const r = detachAudio(p, clip.id); id = r.audioId; return r.project; });
+    if (id) { st.select(id); toast.success('Audio detached to its own clip. The video clip is muted and both are grouped.'); }
+    else toast.info('This clip has no audio to detach (or it is muted or locked).');
+  };
+  return (
+    <>
+      <Section title="Equalizer" action={<button className="text-[11px] text-ink-400 hover:text-white" onClick={() => set({ eq: { low: 0, mid: 0, high: 0 } }, true)}>Reset</button>}>
+        <div className="flex flex-wrap gap-1" role="group" aria-label="EQ presets">
+          {EQ_PRESETS.map((p) => {
+            const on = p.eq.low === fx.eq.low && p.eq.mid === fx.eq.mid && p.eq.high === fx.eq.high;
+            return <button key={p.name} className={`chip ${on ? 'chip-on' : ''}`} aria-pressed={on} onClick={() => set({ eq: p.eq }, true)}>{p.name}</button>;
+          })}
+        </div>
+        <Slider label="Low (120 Hz)" value={fx.eq.low} min={-12} max={12} step={0.5} unit=" dB" onChange={(v) => eq('low', v)} onCommit={commit} />
+        <Slider label="Mid (1 kHz)" value={fx.eq.mid} min={-12} max={12} step={0.5} unit=" dB" onChange={(v) => eq('mid', v)} onCommit={commit} />
+        <Slider label="High (8 kHz)" value={fx.eq.high} min={-12} max={12} step={0.5} unit=" dB" onChange={(v) => eq('high', v)} onCommit={commit} />
+      </Section>
+      <Section title="Clean-up & ducking">
+        <label className="flex items-center justify-between gap-2 text-xs text-ink-300">
+          <span>Reduce rumble and hiss<span className="block text-[10px] text-ink-500">Basic filter (80 Hz high-pass, 12 kHz low-pass). Not AI noise removal.</span></span>
+          <input type="checkbox" aria-label="Reduce rumble and hiss" checked={fx.cleanup} onChange={(e) => set({ cleanup: e.target.checked }, true)} />
+        </label>
+        <Slider label="Duck under other audio" value={fx.duck} min={0} max={24} step={1} format={(v) => (v ? `−${v} dB` : 'Off')} onChange={(v) => set({ duck: v })} onCommit={commit} />
+        <p className="text-[10px] text-ink-500">Lowers this clip whenever another audible clip plays (for music under a voice-over). Based on clip timing, not speech detection.</p>
+        {clip.type === 'video' && <button className="btn-secondary w-full" onClick={detach}>Detach audio</button>}
+      </Section>
+    </>
   );
 }
 

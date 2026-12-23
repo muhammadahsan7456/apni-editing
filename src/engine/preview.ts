@@ -5,13 +5,14 @@
  */
 import type { AudioClip, Project, VideoClip } from '../types/project';
 import { drawFrame } from './render';
-import { audibleTrackIds, clipGainAt, isActiveAt, projectDuration, sourceTime } from './timeline';
+import { audibleTrackIds, clipGainAt, duckFactor, isActiveAt, projectDuration, sourceTime } from './timeline';
+import { fxChain } from '../utils/biquad';
 import { ColorProcessor } from './color';
 import { parseCube } from '../utils/lut';
 
 type MediaEl = HTMLVideoElement | HTMLAudioElement;
 
-interface ClipPlayer { el: MediaEl; gain: GainNode | null; assetId: string }
+interface ClipPlayer { el: MediaEl; gain: GainNode | null; assetId: string; src?: MediaElementAudioSourceNode; filters?: BiquadFilterNode[]; fxKey?: string }
 
 export class PreviewEngine {
   private project: Project | null = null;
@@ -134,10 +135,35 @@ export class PreviewEngine {
     try {
       const srcNode = this.audioCtx.createMediaElementSource(p.el);
       p.gain = this.audioCtx.createGain();
+      p.src = srcNode;
+      p.fxKey = '[]';
       srcNode.connect(p.gain).connect(this.audioCtx.destination);
     } catch {
       /* element already connected */
     }
+  }
+
+  /** Rebuild the clip's EQ / clean-up filter chain when its settings change (same maths as export). */
+  private applyAudioFx(p: ClipPlayer, clip: VideoClip | AudioClip) {
+    if (!p.src || !p.gain || !this.audioCtx) return;
+    const chain = fxChain(clip.audioFx);
+    const key = JSON.stringify(chain);
+    if (key === p.fxKey) return;
+    p.fxKey = key;
+    p.src.disconnect();
+    for (const f of p.filters ?? []) f.disconnect();
+    p.filters = chain.map((spec) => {
+      const f = this.audioCtx!.createBiquadFilter();
+      f.type = spec.type;
+      f.frequency.value = spec.freq;
+      f.gain.value = spec.gain;
+      // Web Audio's high/low-pass Q is in dB: -3.01 dB = Butterworth (1/√2)
+      f.Q.value = spec.type === 'highpass' || spec.type === 'lowpass' ? 20 * Math.log10(spec.q) : spec.q;
+      return f;
+    });
+    let node: AudioNode = p.src;
+    for (const f of p.filters) { node.connect(f); node = f; }
+    node.connect(p.gain);
   }
 
   private disposePlayer(id: string) {
@@ -147,6 +173,7 @@ export class PreviewEngine {
     p.el.removeAttribute('src');
     p.el.load();
     p.gain?.disconnect();
+    for (const f of p.filters ?? []) f.disconnect();
     this.players.delete(id);
   }
 
@@ -218,7 +245,8 @@ export class PreviewEngine {
       const keepPitch = clip.preservePitch !== false;
       if (p.el.preservesPitch !== keepPitch) p.el.preservesPitch = keepPitch;
       const muted = trackMuted || (clip.type === 'video' && trackHidden);
-      const g = muted ? 0 : clipGainAt(clip, this.time);
+      this.applyAudioFx(p, clip);
+      const g = muted ? 0 : clipGainAt(clip, this.time) * (this.project ? duckFactor(this.project, clip, this.time) : 1);
       if (p.gain) p.gain.gain.value = g; else p.el.volume = Math.min(1, g);
       if (force || p.el.paused || Math.abs(p.el.currentTime - want) > 0.3) {
         p.el.currentTime = want;
