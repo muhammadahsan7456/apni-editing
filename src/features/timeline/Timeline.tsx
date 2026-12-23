@@ -6,15 +6,20 @@ import type { Clip, MediaAsset, Project, Track } from '../../types/project';
 import { useEditor, useProject } from '../../stores/editorStore';
 import { useSettings } from '../../stores/settingsStore';
 import { create } from 'zustand';
-import { clipDuration, clipEnd, moveClip, moveClips, projectDuration, trimClip, addTrack, removeTrack, updateTrack, closeGaps, moveTrack, resolveOverlap } from '../../engine/timeline';
+import { clipDuration, clipEnd, moveClip, moveClips, projectDuration, trimClip, addTrack, removeTrack, updateTrack, closeGaps, moveTrack, resolveOverlap, updateClip } from '../../engine/timeline';
 import { useEngine, usePlayback } from '../editor/context';
-import { deleteSelected, duplicateSelected, moveSelected, splitAtPlayhead } from '../editor/actions';
+import { useMinWidth } from '../../hooks/useBreakpoint';
+import { MenuPopup, type MenuEntry } from '../../components/ui/Menu';
+import { deleteSelected, duplicateSelected, moveSelected, selectAll, splitAtPlayhead } from '../editor/actions';
 import { formatTime } from '../../utils/format';
 
-const HEADER_W = 176;
+/** Track header width: narrower on phones so clips keep room. */
+function useHeaderW() { return useMinWidth(768) ? 176 : 116; }
 
 /** Time of the edge a drag is currently snapped to (drawn as a guide line). */
 const useSnapGuide = create<{ t: number | null }>(() => ({ t: null }));
+/** Open right-click / long-press menu for a clip. */
+const useClipMenu = create<{ at: { x: number; y: number; id: string } | null }>(() => ({ at: null }));
 const ROW_H: Record<Track['type'], number> = { text: 34, video: 58, audio: 46 };
 const SNAP_PX = 8;
 
@@ -30,6 +35,7 @@ export function Timeline() {
   const engine = useEngine();
   const scroller = useRef<HTMLDivElement>(null);
   const selectedCount = selectedIds.length;
+  const HEADER_W = useHeaderW();
   if (!project) return null;
   const duration = projectDuration(project);
   const width = Math.max(duration + 10, 30) * pxPerSec;
@@ -41,7 +47,7 @@ export function Timeline() {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-ink-900 text-ink-200 select-none">
-      <div className="flex items-center gap-1 border-b border-ink-800 px-2 py-1.5">
+      <div className="scrollbar-none flex shrink-0 items-center gap-1 overflow-x-auto border-b border-ink-800 px-1.5 py-1 [&>*]:shrink-0">
         <TB label="Split at playhead (S)" onClick={() => splitAtPlayhead(engine)}><Scissors size={16} /></TB>
         <TB label="Duplicate (Ctrl+D)" disabled={!selected} onClick={duplicateSelected}><Copy size={16} /></TB>
         <TB label="Delete (Del)" disabled={!selected} onClick={() => deleteSelected(false)}><Trash2 size={16} /></TB>
@@ -86,6 +92,7 @@ export function Timeline() {
             <p className="pointer-events-none absolute left-1/2 top-20 -translate-x-1/2 text-sm text-ink-500" style={{ marginLeft: HEADER_W / 2 }}>Import media and it will appear here.</p>
           )}
           <SnapGuide pxPerSec={pxPerSec} />
+          <ClipMenu />
           <Playhead pxPerSec={pxPerSec} scroller={scroller} />
         </div>
       </div>
@@ -122,21 +129,48 @@ const Ruler = memo(function Ruler({ pxPerSec, width }: { pxPerSec: number; width
   return <>{marks}</>;
 });
 
+function ClipMenu() {
+  const at = useClipMenu((s) => s.at);
+  const engine = useEngine();
+  const close = () => useClipMenu.setState({ at: null });
+  if (!at) return null;
+  const st = useEditor.getState();
+  const p = st.history?.present;
+  const found = p?.tracks.flatMap((t) => t.clips.map((c) => ({ c, t }))).find((x) => x.c.id === at.id);
+  if (!found) return null;
+  const { c, t } = found;
+  const n = st.selectedIds.length;
+  const many = n > 1;
+  const canMute = c.type === 'video' || c.type === 'audio';
+  const items: MenuEntry[] = [
+    { label: 'Split at playhead', shortcut: 'S', icon: <Scissors size={14} />, disabled: t.locked, onSelect: () => splitAtPlayhead(engine) },
+    { label: many ? `Duplicate ${n} clips` : 'Duplicate', shortcut: 'Ctrl+D', icon: <Copy size={14} />, disabled: t.locked, onSelect: duplicateSelected },
+    ...(canMute && !many ? [{ label: c.muted ? 'Unmute clip' : 'Mute clip', icon: c.muted ? <Volume2 size={14} /> : <VolumeX size={14} />, disabled: t.locked, onSelect: () => useEditor.getState().apply((pr) => updateClip(pr, c.id, { muted: !c.muted })) }] : []),
+    { label: 'Select all clips', shortcut: 'Ctrl+A', onSelect: selectAll },
+    'separator',
+    { label: many ? `Delete ${n} clips` : 'Delete', shortcut: 'Del', icon: <Trash2 size={14} />, danger: true, disabled: t.locked && !many, onSelect: () => deleteSelected(false) },
+    ...(!many ? [{ label: 'Ripple delete', shortcut: 'Shift+Del', danger: true, disabled: t.locked, onSelect: () => deleteSelected(true) } as MenuEntry] : []),
+  ];
+  return <MenuPopup x={at.x} y={at.y} items={items} label="Clip actions" onClose={close} />;
+}
+
 function SnapGuide({ pxPerSec }: { pxPerSec: number }) {
   const t = useSnapGuide((s) => s.t);
+  const HEADER_W = useHeaderW();
   if (t === null) return null;
   return <div className="pointer-events-none absolute bottom-0 top-7 z-20 w-px bg-saffron-400/90 shadow-[0_0_6px_rgba(255,181,71,0.8)]" style={{ left: HEADER_W + t * pxPerSec }} aria-hidden />;
 }
 
 function Playhead({ pxPerSec, scroller }: { pxPerSec: number; scroller: React.RefObject<HTMLDivElement | null> }) {
   const { time, playing } = usePlayback();
+  const HEADER_W = useHeaderW();
   const x = HEADER_W + time * pxPerSec;
   useEffect(() => {
     const el = scroller.current;
     if (playing && el && (x > el.scrollLeft + el.clientWidth - 40 || x < el.scrollLeft + HEADER_W)) {
       el.scrollTo({ left: x - HEADER_W - 40 });
     }
-  }, [x, playing, scroller]);
+  }, [x, playing, scroller, HEADER_W]);
   return (
     <div className="pointer-events-none absolute bottom-0 top-0 z-20 w-px bg-ember-500" style={{ left: x }}>
       <div className="absolute -left-[5px] top-0 h-3 w-[11px] rounded-b-sm bg-ember-500" />
@@ -154,6 +188,7 @@ function TrackRow({ track, project, pxPerSec, selectedIds, primary, canRemove }:
   const canUp = idx > 0 && project.tracks[idx - 1].type === track.type;
   const canDown = idx < project.tracks.length - 1 && project.tracks[idx + 1].type === track.type;
   const ib = 'grid h-6 w-6 place-items-center rounded hover:bg-ink-800';
+  const HEADER_W = useHeaderW();
   return (
     <div className="flex border-b border-ink-800/70" style={{ height: h + 8 }}>
       <div className="group/th sticky left-0 z-10 flex shrink-0 border-r border-ink-800 bg-ink-900 text-xs" style={{ width: HEADER_W }}>
@@ -279,7 +314,13 @@ const ClipView = memo(function ClipView({ clip, asset, pxPerSec, height, selecte
     <div
       role="button" tabIndex={0} aria-label={`${clip.type} clip ${label}`} aria-pressed={selected}
       onPointerDown={(e) => startDrag(e, 'move')}
-      onKeyDown={(e) => { if (e.key === 'Enter') useEditor.getState().select(clip.id); }}
+      onKeyDown={(e) => { if (e.key === 'Enter') useEditor.getState().select(clip.id); if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); useEditor.getState().select(clip.id); useClipMenu.setState({ at: { x: r.left + 8, y: r.bottom, id: clip.id } }); } }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        const st = useEditor.getState();
+        if (!st.selectedIds.includes(clip.id)) st.select(clip.id);
+        useClipMenu.setState({ at: { x: e.clientX, y: e.clientY, id: clip.id } });
+      }}
       className={`group absolute top-1 overflow-hidden rounded-md border text-[11px] text-white shadow-sm ${color} ${primary ? 'ring-2 ring-white' : selected ? 'ring-2 ring-white/60 ring-offset-1 ring-offset-ink-900' : ''} cursor-grab touch-none active:cursor-grabbing`}
       style={{ left, width: w, height }}
     >
@@ -290,7 +331,7 @@ const ClipView = memo(function ClipView({ clip, asset, pxPerSec, height, selecte
       {tOut && <div className="pointer-events-none absolute inset-y-0 right-0 bg-gradient-to-l from-black/55 to-transparent" style={{ width: Math.min(w, tOut.duration * pxPerSec) }} title={`${tOut.type} out`} />}
       {kfTimes.map((t) => t <= dur + 1e-6 && <span key={t} aria-hidden className="pointer-events-none absolute bottom-1 h-2 w-2 -translate-x-1/2 rotate-45 border border-ink-950 bg-ember-400" style={{ left: t * pxPerSec }} />)}
       {clip.type === 'audio' && asset?.waveform && <Waveform peaks={asset.waveform} clip={clip} duration={asset.duration} />}
-      <span className="relative block truncate px-2 pt-1 font-medium drop-shadow">{label}{speed}</span>
+      <span className="relative block truncate bg-gradient-to-b from-black/55 to-transparent px-2 pb-1 pt-0.5 font-medium [text-shadow:0_1px_2px_rgba(0,0,0,.8)]">{label}{speed}</span>
       {(clip.type === 'video' || clip.type === 'audio') && clip.muted && <VolumeX size={12} className="absolute bottom-1 left-2" />}
       {!locked && <div onPointerDown={(e) => startDrag(e, 'start')} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize bg-white/0 hover:bg-white/40" aria-hidden />}
       {!locked && <div onPointerDown={(e) => startDrag(e, 'end')} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize bg-white/0 hover:bg-white/40" aria-hidden />}

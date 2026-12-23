@@ -124,6 +124,12 @@ export function audioFreq(file: string, t0: number, t1: number) {
 export function trackErrors(page: Page) {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    const text = m.text();
+    errors.push(text);
+    // print the real error behind React Router's boundary message so failures are diagnosable
+    if (text.includes('JSHandle')) void Promise.all(m.args().map((a) => a.evaluate((v: any) => (v && v.stack) || String(v)).catch(() => '?'))).then((a) => console.log('[console.error]', a.join(' | ').slice(0, 2000)));
+  });
   return errors;
 }

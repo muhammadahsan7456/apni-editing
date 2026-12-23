@@ -16,7 +16,7 @@ export default function Settings() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <h1 className="font-display text-3xl font-bold tracking-tight">Settings</h1>
+      <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Settings</h1>
       <Card title="Appearance">
         <Row label="Theme" hint="The editing workspace always uses the dark theme.">
           <select className="field w-40" value={s.theme} onChange={(e) => s.setTheme(e.target.value as Theme)}>
@@ -63,7 +63,7 @@ export default function Settings() {
 }
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
-  return <section className="rounded-2xl border border-ink-200 bg-white p-6 dark:border-ink-800 dark:bg-ink-900"><h2 className="mb-4 font-semibold">{title}</h2><div className="divide-y divide-ink-200 dark:divide-ink-800">{children}</div></section>;
+  return <section className="rounded-lg border border-ink-200 bg-white p-6 dark:border-ink-800 dark:bg-ink-900"><h2 className="mb-4 font-semibold">{title}</h2><div className="divide-y divide-ink-200 dark:divide-ink-800">{children}</div></section>;
 }
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return <div className="flex items-center justify-between gap-6 py-3"><div><p className="text-sm font-medium">{label}</p>{hint && <p className="text-xs text-ink-500 dark:text-ink-400">{hint}</p>}</div>{children}</div>;

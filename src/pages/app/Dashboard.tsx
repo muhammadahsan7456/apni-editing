@@ -1,24 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Film, HardDrive, Clock, Upload, Loader2, } from 'lucide-react';
+import { Plus, HardDrive, Upload, Loader2, FileUp, Film, ChevronRight } from 'lucide-react';
 import { toast } from '../../components/ui/toastStore';
 import { importIntoProject } from '../../features/media/importMedia';
 import { ACCEPT } from '../../services/media';
-import { saveProject } from '../../services/storage';
-import { newProject } from '../../services/projects';
+import { saveProject, listProjects, storageInfo, type StorageInfo } from '../../services/storage';
+import { newProject, createAndSaveProject } from '../../services/projects';
 import type { Project, AspectPreset } from '../../types/project';
 import { ASPECT_PRESETS } from '../../types/project';
-import { listProjects, storageInfo, type StorageInfo } from '../../services/storage';
-import { createAndSaveProject } from '../../services/projects';
-import { projectDuration } from '../../engine/timeline';
-import { formatBytes, formatTime } from '../../utils/format';
-import { LinkButton } from '../../components/ui/Button';
+import { formatBytes } from '../../utils/format';
+import { Button, LinkButton } from '../../components/ui/Button';
+import { ProjectCard } from '../../features/dashboard/ProjectCard';
+import { useProjectActions } from '../../features/dashboard/useProjectActions';
 
 export default function Dashboard() {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [info, setInfo] = useState<StorageInfo | null>(null);
   const nav = useNavigate();
-  useEffect(() => { listProjects().then(setProjects).catch(() => setProjects([])); storageInfo().then(setInfo); }, []);
+  const refresh = () => { listProjects().then(setProjects).catch(() => setProjects([])); storageInfo().then(setInfo).catch(() => {}); };
+  useEffect(refresh, []);
+  const { actions, dialogs, busy: actBusy } = useProjectActions(refresh);
 
   const fileRef = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);
@@ -52,94 +53,90 @@ export default function Dashboard() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-[28px] font-semibold tracking-tight">Your projects</h1>
-          <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">{projects === null ? 'Loading…' : projects.length ? `${projects.length} project${projects.length > 1 ? 's' : ''} on this device` : 'Start your first edit below.'}</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Home</h1>
+          <p className="mt-0.5 text-sm text-ink-500 dark:text-ink-400">Projects are saved in this browser on this device.</p>
         </div>
-        <LinkButton to="/app/new" variant="primary"><Plus size={18} /> New project</LinkButton>
+        <div className="flex gap-2">
+          <Button onClick={actions.importBackup} disabled={actBusy === 'import'} className="hidden sm:inline-flex">{actBusy === 'import' ? <Loader2 size={15} className="animate-spin" /> : <FileUp size={15} />} Import backup</Button>
+          <LinkButton to="/app/new" variant="primary"><Plus size={16} /> New project</LinkButton>
+        </div>
       </div>
 
-      <div
-        role="button" tabIndex={0} aria-label="Start a project from files"
-        onClick={() => fileRef.current?.click()}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }}
-        onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
-        onDragLeave={() => setDrag(false)}
-        onDrop={(e) => { e.preventDefault(); setDrag(false); void startWith(Array.from(e.dataTransfer.files)); }}
-        className={`relative mt-8 flex cursor-pointer flex-col items-center justify-center overflow-hidden rounded-2xl border border-dashed px-6 py-9 text-center transition ${drag ? 'border-ember-500 bg-ember-500/5' : 'border-ink-200 bg-white hover:border-ember-500/60 dark:border-ink-800 dark:bg-ink-900'}`}
-      >
-        <input ref={fileRef} type="file" multiple accept={ACCEPT} className="hidden" data-testid="start-files" onChange={(e) => { void startWith(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
-        <span className="brand-gradient mb-4 flex h-12 w-12 items-center justify-center rounded-2xl text-white">{busy ? <Loader2 className="animate-spin" /> : <Upload />}</span>
-        <p className="font-display text-lg font-semibold">{busy ?? 'Drop videos, audio or images to start editing'}</p>
-        <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">Or click to choose files. Everything stays on this device — nothing is uploaded.</p>
-      </div>
-
-      <h2 className="mb-3 mt-10 text-sm font-semibold uppercase tracking-wider text-ink-400">Quick start</h2>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {(Object.keys(ASPECT_PRESETS) as AspectPreset[]).map((a) => {
-          const { width, height, label } = ASPECT_PRESETS[a];
-          const r = width / height;
-          return (
-            <button key={a} onClick={() => quick(a)} className="group flex items-center gap-4 rounded-2xl border border-ink-200 bg-white p-4 text-left transition hover:border-ember-500/60 dark:border-ink-800 dark:bg-ink-900">
-              <span className="flex h-14 w-14 items-center justify-center">
-                <span className="rounded-md border-2 border-ink-300 transition group-hover:border-ember-500 dark:border-ink-600" style={{ width: r >= 1 ? 52 : 52 * r, height: r >= 1 ? 52 / r : 52 }} />
-              </span>
-              <span><span className="block font-semibold">{a}</span><span className="text-xs text-ink-500 dark:text-ink-400">{label}</span></span>
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="mb-3 mt-10 flex items-center justify-between">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-ink-400">Recent projects</h2>
-        <Link to="/app/projects" className="text-sm text-ember-500">Manage all</Link>
-      </div>
-      {projects === null ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="h-44 animate-pulse rounded-2xl bg-ink-100 dark:bg-ink-900" />)}</div>
-      ) : projects.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-ink-300 p-12 text-center dark:border-ink-700">
-          <Film className="mx-auto mb-3 text-ink-400" />
-          <p className="font-medium">No projects yet</p>
-          <p className="mt-1 text-sm text-ink-500">Create your first project to start editing.</p>
-          <LinkButton to="/app/new" variant="primary" className="mt-5">Create project</LinkButton>
+      <section className="mt-6" aria-labelledby="start-h">
+        <h2 id="start-h" className="section-title mb-2.5">Start</h2>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+          <div
+            role="button" tabIndex={0} aria-label="Start a project from files"
+            onClick={() => fileRef.current?.click()}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }}
+            onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
+            onDragLeave={() => setDrag(false)}
+            onDrop={(e) => { e.preventDefault(); setDrag(false); void startWith(Array.from(e.dataTransfer.files)); }}
+            className={`col-span-2 flex min-h-[92px] cursor-pointer items-center gap-3 rounded-lg border border-dashed p-3.5 transition-colors sm:col-span-3 lg:col-span-1 ${drag ? 'border-ember-500 bg-ember-500/5' : 'border-ink-300 bg-white hover:border-ember-500/70 dark:border-ink-700 dark:bg-ink-900'}`}
+          >
+            <input ref={fileRef} type="file" multiple accept={ACCEPT} className="hidden" data-testid="start-files" onChange={(e) => { void startWith(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-ember-500 text-white">{busy ? <Loader2 size={18} className="animate-spin" /> : <Upload size={18} />}</span>
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-medium">{busy ?? 'Open media'}</span>
+              <span className="block text-[11px] leading-snug text-ink-500 dark:text-ink-400">{busy ? 'Files stay on this device' : 'Drop or choose files — a project is created for you'}</span>
+            </span>
+          </div>
+          {(Object.keys(ASPECT_PRESETS) as AspectPreset[]).map((a) => {
+            const { width, height, label } = ASPECT_PRESETS[a];
+            const r = width / height;
+            return (
+              <button key={a} onClick={() => quick(a)} aria-label={`New ${a} project`}
+                className="group flex min-h-[92px] items-center gap-3 rounded-lg border border-ink-200 bg-white p-3.5 text-left transition-colors hover:border-ink-400 dark:border-ink-800 dark:bg-ink-900 dark:hover:border-ink-600">
+                <span className="grid h-10 w-10 shrink-0 place-items-center">
+                  <span className="rounded-[3px] border-[1.5px] border-ink-400 transition-colors group-hover:border-ember-500" style={{ width: r >= 1 ? 36 : 36 * r, height: r >= 1 ? 36 / r : 36 }} />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold tabular-nums">{a}</span>
+                  <span className="block truncate text-[11px] text-ink-500 dark:text-ink-400">{label}</span>
+                  <span className="block font-mono text-[10px] text-ink-400 dark:text-ink-500">{width}×{height}</span>
+                </span>
+              </button>
+            );
+          })}
         </div>
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {projects.slice(0, 8).map((p) => <ProjectCard key={p.id} p={p} />)}
+      </section>
+
+      <section className="mt-8" aria-labelledby="recent-h">
+        <div className="mb-2.5 flex items-center justify-between">
+          <h2 id="recent-h" className="section-title">Recent projects</h2>
+          {!!projects?.length && <Link to="/app/projects" className="inline-flex items-center gap-0.5 text-xs font-medium text-ink-500 hover:text-ink-900 dark:text-ink-400 dark:hover:text-white">All projects <ChevronRight size={14} /></Link>}
         </div>
-      )}
+        {projects === null ? (
+          <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 lg:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="aspect-[16/12] animate-pulse rounded-lg bg-ink-100 dark:bg-ink-900" />)}</div>
+        ) : projects.length === 0 ? (
+          <div className="flex flex-col items-center rounded-lg border border-dashed border-ink-300 px-6 py-12 text-center dark:border-ink-700">
+            <Film className="mb-3 text-ink-400" size={22} />
+            <p className="text-sm font-medium">No projects yet</p>
+            <p className="mt-1 max-w-sm text-sm text-ink-500">Open media above to start editing, or pick a format. Restoring a backup also works here.</p>
+            <div className="mt-4 flex gap-2">
+              <Button onClick={actions.importBackup}><FileUp size={15} /> Import backup</Button>
+              <LinkButton to="/app/new" variant="primary">Create project</LinkButton>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 lg:grid-cols-4">
+            {projects.slice(0, 8).map((p) => <ProjectCard key={p.id} p={p} actions={actions} busy={actBusy === p.id} />)}
+          </div>
+        )}
+      </section>
 
       {info?.supported && (
-        <div className="mt-10 flex items-center gap-4 rounded-2xl border border-ink-200 p-4 text-sm dark:border-ink-800">
-          <HardDrive size={18} className="text-ink-400" />
-          <div className="flex-1">
-            <div className="flex justify-between"><span>Browser storage used</span><span className="tabular-nums text-ink-400">{formatBytes(info.usage)} of {formatBytes(info.quota)}</span></div>
-            <div className="mt-2 h-1.5 rounded-full bg-ink-100 dark:bg-ink-800"><div className="brand-gradient h-1.5 rounded-full" style={{ width: `${Math.min(100, (info.usage / Math.max(1, info.quota)) * 100)}%` }} /></div>
+        <div className="mt-8 flex items-center gap-3 rounded-lg border border-ink-200 px-4 py-3 text-xs dark:border-ink-800">
+          <HardDrive size={16} className="shrink-0 text-ink-400" />
+          <div className="min-w-0 flex-1">
+            <div className="flex justify-between gap-2"><span className="text-ink-600 dark:text-ink-300">Browser storage</span><span className="tabular-nums text-ink-500">{formatBytes(info.usage)} of {formatBytes(info.quota)}</span></div>
+            <div className="mt-1.5 h-1 rounded-full bg-ink-100 dark:bg-ink-800"><div className="h-1 rounded-full bg-ember-500" style={{ width: `${Math.min(100, (info.usage / Math.max(1, info.quota)) * 100)}%` }} /></div>
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-export function ProjectCard({ p, actions }: { p: Project; actions?: React.ReactNode }) {
-  const r = p.settings.width / p.settings.height;
-  return (
-    <div className="group overflow-hidden rounded-2xl border border-ink-200 bg-white transition hover:border-ember-500/60 dark:border-ink-800 dark:bg-ink-900">
-      <Link to={`/app/editor/${p.id}`} className="block">
-        <div className="flex aspect-video items-center justify-center bg-ink-950">
-          {p.thumbnail ? <img src={p.thumbnail} alt="" className="h-full object-contain" style={{ aspectRatio: r }} /> : <Film className="text-ink-600" />}
-        </div>
-        <div className="p-4">
-          <p className="truncate font-medium">{p.name}</p>
-          <p className="mt-1 flex items-center gap-2 text-xs text-ink-500 dark:text-ink-400">
-            <Clock size={12} /> {formatTime(projectDuration(p))} · {p.settings.width}×{p.settings.height} · {new Date(p.updatedAt).toLocaleDateString()}
-          </p>
-          <p className="mt-1 text-[11px] text-ink-400">{p.assets.filter((a) => a.kind !== 'lut').length} media · {p.tracks.reduce((n, t) => n + t.clips.length, 0)} clips</p>
-        </div>
-      </Link>
-      {actions && <div className="flex gap-1 border-t border-ink-200 p-2 dark:border-ink-800">{actions}</div>}
+      {dialogs}
     </div>
   );
 }

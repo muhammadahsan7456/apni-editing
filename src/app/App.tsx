@@ -1,9 +1,39 @@
-import { lazy, Suspense } from 'react';
-import { createBrowserRouter, RouterProvider, Navigate } from 'react-router-dom';
+import { lazy as reactLazy, Suspense, type ComponentType } from 'react';
+import { createBrowserRouter, RouterProvider, Navigate, useRouteError } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import SiteLayout from '../layouts/SiteLayout';
 import Home from '../pages/site/Home';
 import { Toaster } from '../components/ui/Toast';
+
+/**
+ * Lazy route chunks with recovery: a chunk that fails to load (flaky network, or an old tab
+ * after an update) is retried once, then the page reloads once to fetch fresh files.
+ */
+const RELOAD_KEY = 'apni-chunk-reload';
+function lazy<T extends ComponentType<object>>(load: () => Promise<{ default: T }>) {
+  return reactLazy(async () => {
+    try { return await load(); } catch { /* retry below */ }
+    await new Promise((r) => setTimeout(r, 400));
+    try { return await load(); } catch (e) {
+      const last = Number(sessionStorage.getItem(RELOAD_KEY) || 0);
+      if (Date.now() - last > 30_000) { sessionStorage.setItem(RELOAD_KEY, String(Date.now())); location.reload(); await new Promise(() => {}); }
+      throw e;
+    }
+  });
+}
+
+function RouteError() {
+  const err = useRouteError();
+  const msg = err instanceof Error ? err.message : 'Something went wrong.';
+  const chunk = /dynamically imported module|Importing a module script failed|Failed to fetch/i.test(msg);
+  return (
+    <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 px-6 text-center">
+      <p className="text-base font-semibold">{chunk ? 'Part of the app could not be loaded' : 'Something went wrong'}</p>
+      <p className="max-w-md text-sm text-ink-500">{chunk ? 'Check that the app is still running and reload. Your projects are safe in this browser.' : msg}</p>
+      <button className="btn-primary h-9 px-4 text-sm" onClick={() => location.reload()}>Reload</button>
+    </div>
+  );
+}
 
 const Features = lazy(() => import('../pages/site/Features'));
 const AiTools = lazy(() => import('../pages/site/AiTools'));
@@ -29,6 +59,7 @@ const S = (el: React.ReactNode) => <Suspense fallback={<Fallback />}>{el}</Suspe
 const router = createBrowserRouter([
   {
     element: <SiteLayout />,
+    errorElement: <RouteError />,
     children: [
       { path: '/', element: <Home /> },
       { path: '/features', element: S(<Features />) },
@@ -48,6 +79,7 @@ const router = createBrowserRouter([
   {
     path: '/app',
     element: S(<AppLayout />),
+    errorElement: <RouteError />,
     children: [
       { index: true, element: S(<Dashboard />) },
       { path: 'projects', element: S(<Projects />) },
@@ -55,7 +87,7 @@ const router = createBrowserRouter([
       { path: 'settings', element: S(<Settings />) },
     ],
   },
-  { path: '/app/editor/:id', element: S(<Editor />) },
+  { path: '/app/editor/:id', element: S(<Editor />), errorElement: <RouteError /> },
 ]);
 
 export default function App() {

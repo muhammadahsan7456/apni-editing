@@ -1,39 +1,49 @@
 import { Link, NavLink, Outlet } from 'react-router-dom';
-import { FolderOpen, LayoutDashboard, Settings, Plus, Sparkles } from 'lucide-react';
+import { FolderOpen, Home, Settings, Plus, ShieldCheck } from 'lucide-react';
 import { Logo } from '../components/ui/Logo';
 import { useApplyTheme } from '../hooks/useTheme';
 import { CompatibilityBanner } from '../features/settings/CompatibilityBanner';
 
 const items = [
-  { to: '/app', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/app', label: 'Home', icon: Home, end: true },
   { to: '/app/projects', label: 'Projects', icon: FolderOpen },
   { to: '/app/new', label: 'New project', icon: Plus },
   { to: '/app/settings', label: 'Settings', icon: Settings },
 ];
 
+/** App shell: sidebar on desktop, top bar + bottom tab bar on phones. */
 export default function AppLayout() {
   useApplyTheme();
   return (
-    <div className="flex min-h-screen flex-col md:flex-row">
-      <aside className="flex shrink-0 items-center justify-between border-b border-ink-200 px-4 py-3 md:h-screen md:w-60 md:flex-col md:items-stretch md:justify-start md:border-b-0 md:border-r md:px-3 md:py-5 dark:border-ink-800 md:sticky md:top-0">
-        <Link to="/" className="md:mb-8 md:px-2"><Logo /></Link>
-        <nav className="flex gap-1 md:flex-col" aria-label="App">
+    <div className="flex min-h-[100dvh] flex-col md:flex-row">
+      <aside className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between border-b border-ink-200 bg-ink-50/95 px-4 backdrop-blur md:h-screen md:w-56 md:flex-col md:items-stretch md:justify-start md:border-b-0 md:border-r md:bg-transparent md:px-2.5 md:py-4 dark:border-ink-800 dark:bg-ink-950/95 md:dark:bg-ink-900">
+        <Link to="/" className="md:mb-6 md:px-2" aria-label="Apni Editing home"><Logo /></Link>
+        <nav className="hidden flex-col gap-0.5 md:flex" aria-label="App">
           {items.map(({ to, label, icon: Icon, end }) => (
-            <NavLink key={to} to={to} end={end} title={label}
-              className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${isActive ? 'bg-ember-500/10 text-ember-500' : 'text-ink-500 hover:bg-ink-100 dark:text-ink-300 dark:hover:bg-ink-850'}`}>
-              <Icon size={18} /><span className="hidden md:inline">{label}</span>
+            <NavLink key={to} to={to} end={end}
+              className={({ isActive }) => `flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium transition-colors ${isActive ? 'bg-ink-200 text-ink-900 dark:bg-ink-800 dark:text-white' : 'text-ink-500 hover:bg-ink-100 hover:text-ink-900 dark:text-ink-400 dark:hover:bg-ink-850 dark:hover:text-ink-100'}`}>
+              <Icon size={16} />{label}
             </NavLink>
           ))}
         </nav>
-        <div className="mt-auto hidden rounded-xl border border-ink-200 p-3 text-xs text-ink-500 md:block dark:border-ink-800 dark:text-ink-400">
-          <Sparkles size={14} className="mb-1 text-saffron-400" />
-          Everything you edit is stored only in this browser. Export to keep a copy.
+        <Link to="/app/new" className="grid h-9 w-9 place-items-center rounded-md bg-ember-500 text-white md:hidden" aria-label="New project"><Plus size={18} /></Link>
+        <div className="mt-auto hidden items-start gap-2 rounded-md px-2.5 py-2 text-[11px] leading-snug text-ink-500 md:flex dark:text-ink-400">
+          <ShieldCheck size={14} className="mt-0.5 shrink-0 text-lagoon-400" />
+          Media and projects stay in this browser. Nothing is uploaded.
         </div>
       </aside>
-      <main className="flex-1 px-5 py-6 md:px-10 md:py-10">
+      <main className="min-w-0 flex-1 px-4 pb-24 pt-5 sm:px-6 md:px-10 md:pb-10 md:pt-8">
         <CompatibilityBanner />
         <Outlet />
       </main>
+      <nav aria-label="App" className="pb-safe fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-ink-200 bg-ink-50/95 backdrop-blur md:hidden dark:border-ink-800 dark:bg-ink-900/95">
+        {items.map(({ to, label, icon: Icon, end }) => (
+          <NavLink key={to} to={to} end={end}
+            className={({ isActive }) => `flex h-14 flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${isActive ? 'text-ember-500' : 'text-ink-500 dark:text-ink-400'}`}>
+            <Icon size={19} />{label}
+          </NavLink>
+        ))}
+      </nav>
     </div>
   );
 }

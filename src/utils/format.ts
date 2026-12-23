@@ -32,3 +32,13 @@ export function safeFileName(name: string, ext: string): string {
   const base = name.replace(/[\\/:*?"<>|\u0000-\u001F]/g, '').replace(/\.+/g, '.').replace(/^\.+/, '').trim().slice(0, 80) || 'apni-editing-export';
   return `${base}.${ext}`;
 }
+
+/** 'just now', '5 min ago', 'yesterday', or a date. */
+export function relativeTime(ts: number, now = Date.now()): string {
+  const s = Math.max(0, (now - ts) / 1000);
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 86400 * 7) { const d = Math.floor(s / 86400); return d === 1 ? 'yesterday' : `${d} days ago`; }
+  return new Date(ts).toLocaleDateString();
+}

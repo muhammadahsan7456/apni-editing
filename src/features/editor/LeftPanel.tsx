@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Film, Music2, Type, Palette, Wand2, Upload, Plus, Trash2, Loader2, Sparkles, Sticker as StickerIcon, Image as ImageIcon, AudioWaveform, ScanLine, Captions } from 'lucide-react';
+import { Film, Music2, Upload, Plus, Trash2, Loader2, Sparkles, Image as ImageIcon, AudioWaveform, ScanLine } from 'lucide-react';
 import type { MediaAsset, VideoClip, FilterPreset, TextClip, VisualClip, AudioClip } from '../../types/project';
 import { useEditor, useProject } from '../../stores/editorStore';
 import { findClip, placeAsset, removeAsset, removeSourceRanges, setSpeed, splitAtTimes, updateClip } from '../../engine/timeline';
@@ -18,46 +18,53 @@ import { useEngine } from './context';
 import { addText } from './actions';
 import { useImport } from '../media/useImport';
 import { SubtitlesPanel } from '../subtitles/SubtitlesPanel';
+import { useWorkspace, type ToolTab } from '../../stores/workspaceStore';
+import { TOOL_TABS } from './toolTabs';
 
-type Tab = 'media' | 'audio' | 'text' | 'captions' | 'stickers' | 'filters' | 'effects' | 'smart';
-const TABS: { id: Tab; label: string; icon: typeof Film }[] = [
-  { id: 'media', label: 'Media', icon: Film },
-  { id: 'audio', label: 'Audio', icon: Music2 },
-  { id: 'text', label: 'Text', icon: Type },
-  { id: 'captions', label: 'Subtitles', icon: Captions },
-  { id: 'stickers', label: 'Stickers', icon: StickerIcon },
-  { id: 'filters', label: 'Filters', icon: Palette },
-  { id: 'effects', label: 'Effects', icon: Wand2 },
-  { id: 'smart', label: 'Smart', icon: Sparkles },
-];
+type Tab = ToolTab;
 
-export function LeftPanel() {
-  const [tab, setTab] = useState<Tab>('media');
+/** Vertical tool rail (desktop / tablet). `onPick` lets the tablet layout toggle its drawer. */
+export function ToolRail({ active, onPick }: { active: Tab | null; onPick: (t: Tab) => void }) {
   return (
-    <div className="flex h-full min-h-0">
-      <nav className="flex w-[68px] shrink-0 flex-col gap-0.5 border-r border-ink-800 bg-ink-950/40 py-2" aria-label="Editor tools">
-        {TABS.map(({ id, label, icon: Icon }) => (
-          <button key={id} onClick={() => setTab(id)} aria-pressed={tab === id}
-            className={`relative mx-1.5 flex flex-col items-center gap-1 rounded-lg py-2 text-[10px] font-medium transition-colors ${tab === id ? 'bg-ink-800 text-white' : 'text-ink-400 hover:bg-ink-850 hover:text-ink-100'}`}>
-            {tab === id && <span className="absolute inset-y-2 -left-1.5 w-0.5 rounded-full bg-ember-500" aria-hidden />}
-            <Icon size={18} className={tab === id ? 'text-ember-400' : ''} />{label}
-          </button>
-        ))}
-      </nav>
-      <div className="scrollbar-thin min-w-0 flex-1 overflow-y-auto p-3">
-        {tab === 'media' && <MediaTab kind="video" />}
-        {tab === 'audio' && <MediaTab kind="audio" />}
-        {tab === 'text' && <TextTab />}
-        {tab === 'captions' && <SubtitlesPanel />}
-        {tab === 'stickers' && <StickersTab />}
-        {tab === 'filters' && <FiltersTab />}
-        {tab === 'effects' && <EffectsTab />}
-        {tab === 'smart' && <SmartTab />}
-      </div>
+    <nav className="scrollbar-none flex w-[60px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-ink-800 bg-ink-950 py-1.5" aria-label="Editor tools">
+      {TOOL_TABS.map(({ id, label, icon: Icon }) => (
+        <button key={id} onClick={() => onPick(id)} aria-pressed={active === id}
+          className={`relative mx-1 flex flex-col items-center gap-1 rounded-md py-2 text-[10px] font-medium transition-colors ${active === id ? 'bg-ink-800 text-white' : 'text-ink-400 hover:bg-ink-850 hover:text-ink-100'}`}>
+          {active === id && <span className="absolute inset-y-2 -left-1 w-[2px] rounded-full bg-ember-500" aria-hidden />}
+          <Icon size={18} className={active === id ? 'text-ember-400' : ''} strokeWidth={1.75} />{label}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+/** The content of one tool tab (Media, Audio, Text, …). */
+export function ToolContent({ tab }: { tab: Tab }) {
+  return (
+    <div className="scrollbar-thin h-full min-w-0 overflow-y-auto p-3">
+      {tab === 'media' && <MediaTab kind="video" />}
+      {tab === 'audio' && <MediaTab kind="audio" />}
+      {tab === 'text' && <TextTab />}
+      {tab === 'captions' && <SubtitlesPanel />}
+      {tab === 'stickers' && <StickersTab />}
+      {tab === 'filters' && <FiltersTab />}
+      {tab === 'effects' && <EffectsTab />}
+      {tab === 'smart' && <SmartTab />}
     </div>
   );
 }
 
+/** Desktop: rail + docked panel. */
+export function LeftPanel() {
+  const tab = useWorkspace((s) => s.tool);
+  const setTool = useWorkspace((s) => s.setTool);
+  return (
+    <div className="flex h-full min-h-0">
+      <ToolRail active={tab} onPick={setTool} />
+      <div className="min-w-0 flex-1"><ToolContent tab={tab} /></div>
+    </div>
+  );
+}
 
 function MediaTab({ kind }: { kind: 'video' | 'audio' }) {
   const engine = useEngine();
@@ -82,7 +89,7 @@ function MediaTab({ kind }: { kind: 'video' | 'audio' }) {
         {!!assets.length && <span className="text-[11px] tabular-nums text-ink-500">{assets.length} item{assets.length > 1 ? 's' : ''}</span>}
       </div>
       <button disabled={!!busy} onClick={() => input.current?.click()}
-        className="group flex w-full items-center gap-3 rounded-xl border border-dashed border-ink-700 bg-ink-950/40 p-3 text-left text-sm text-ink-300 transition hover:border-ember-500/70 hover:text-white disabled:opacity-60">
+        className="group flex w-full items-center gap-3 rounded-lg border border-dashed border-ink-700 bg-ink-950/40 p-3 text-left text-sm text-ink-300 transition hover:border-ember-500/70 hover:text-white disabled:opacity-60">
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-ink-800 text-ink-200 transition group-hover:bg-ember-500/15 group-hover:text-ember-300">{busy ? <Loader2 className="animate-spin" size={17} /> : <Upload size={17} />}</span>
         <span className="min-w-0">
           <span className="block truncate font-medium">{busy ?? (kind === 'video' ? 'Import video or images' : 'Import audio')}</span>
@@ -267,7 +274,7 @@ function StickersTab() {
       <div className="grid grid-cols-3 gap-2">
         {STICKERS.map((st) => (
           <button key={st.id} onClick={() => add(st.id)} disabled={!!busy} aria-label={`Add ${st.name} sticker`} data-tip={st.name}
-            className="grid aspect-square place-items-center rounded-xl border border-ink-800 bg-ink-850 p-2 transition hover:border-ember-500/60 hover:bg-ink-800 disabled:opacity-50">
+            className="grid aspect-square place-items-center rounded-lg border border-ink-800 bg-ink-850 p-2 transition hover:border-ember-500/60 hover:bg-ink-800 disabled:opacity-50">
             {busy === st.id ? <Loader2 className="animate-spin text-ink-400" size={18} /> : <img src={stickerDataUrl(st)} alt="" className="max-h-full max-w-full" />}
           </button>
         ))}

@@ -64,7 +64,7 @@ export function Preview() {
           )}
           {empty && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-center">
-              <span className="grid h-11 w-11 place-items-center rounded-xl bg-white/5 text-ink-300 ring-1 ring-white/10">{busy ? <Loader2 size={20} className="animate-spin" /> : <Upload size={20} />}</span>
+              <span className="grid h-11 w-11 place-items-center rounded-lg bg-white/5 text-ink-300 ring-1 ring-white/10">{busy ? <Loader2 size={20} className="animate-spin" /> : <Upload size={20} />}</span>
               <p className="text-sm font-medium text-ink-200">{busy ?? 'Drop video, audio or images here'}</p>
               {!busy && <button className="btn-secondary" onClick={() => fileInput.current?.click()}>Choose files</button>}
               <input ref={fileInput} type="file" multiple hidden accept={ACCEPT} onChange={(e) => { void importFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
@@ -73,36 +73,39 @@ export function Preview() {
           {drag && <div className="pointer-events-none absolute inset-0 grid place-items-center rounded-sm bg-ember-500/10 text-sm font-medium text-ember-200 ring-2 ring-inset ring-ember-500">Drop to add at the playhead</div>}
         </div>
       </div>
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-t border-ink-800/70 px-3 py-1.5">
-        <div className="font-mono text-xs tabular-nums">
-          <span className="text-ink-100" aria-label="Current time">{formatTime(time, true, fps)}</span>
-          <span className="text-ink-600"> / </span>
-          <span className="text-ink-500">{formatTime(dur, true, fps)}</span>
-        </div>
-        <div className="flex items-center gap-0.5">
-          <TBtn label="Go to start (Home)" onClick={() => engine.seek(0)}><ChevronFirst size={17} /></TBtn>
-          <TBtn label="Back 1 second" onClick={() => engine.seek(engine.currentTime - 1)}><SkipBack size={16} /></TBtn>
-          <TBtn label="Previous frame (←)" onClick={() => engine.seek(engine.currentTime - frame)}><span className="font-mono text-[10px]">−1f</span></TBtn>
-          <button aria-label={playing ? 'Pause' : 'Play'} data-tip={playing ? 'Pause (Space)' : 'Play (Space)'} className="btn-primary mx-1.5 h-10 w-10 rounded-full" onClick={() => engine.toggle()}>
-            {playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" className="ml-0.5" />}
-          </button>
-          <TBtn label="Next frame (→)" onClick={() => engine.seek(engine.currentTime + frame)}><span className="font-mono text-[10px]">+1f</span></TBtn>
-          <TBtn label="Forward 1 second" onClick={() => engine.seek(engine.currentTime + 1)}><SkipForward size={16} /></TBtn>
-          <TBtn label="Go to end" onClick={() => engine.seek(dur)}><ChevronLast size={17} /></TBtn>
-        </div>
-        <div className="flex items-center justify-end gap-0.5">
-          <TBtn label="Safe zones" pressed={safe} onClick={() => setSafe((v) => !v)}><Frame size={15} /></TBtn>
-          <TBtn label="Fullscreen preview" onClick={() => canvas.current?.requestFullscreen?.()}><Maximize2 size={15} /></TBtn>
+      <div className="@container border-t border-ink-800 bg-ink-900/60">
+        <div className="flex flex-wrap items-center gap-x-2 px-2 py-1 @lg:grid @lg:grid-cols-[1fr_auto_1fr] @lg:px-3">
+          <div className="order-1 font-mono text-xs tabular-nums">
+            <span className="text-ink-100" aria-label="Current time">{formatTime(time, true, fps)}</span>
+            <span className="text-ink-600"> / </span>
+            <span className="text-ink-500">{formatTime(dur, true, fps)}</span>
+          </div>
+          <div className="order-3 flex w-full items-center justify-center gap-0.5 @lg:order-2 @lg:w-auto">
+            <TBtn label="Go to start (Home)" onClick={() => engine.seek(0)}><ChevronFirst size={17} /></TBtn>
+            <TBtn label="Back 1 second" onClick={() => engine.seek(engine.currentTime - 1)} className="hidden @xs:grid"><SkipBack size={16} /></TBtn>
+            <TBtn label="Previous frame (←)" onClick={() => engine.seek(engine.currentTime - frame)}><span className="font-mono text-[10px]">−1f</span></TBtn>
+            <button aria-label={playing ? 'Pause' : 'Play'} data-tip={playing ? 'Pause (Space)' : 'Play (Space)'} className="btn-primary mx-1.5 h-10 w-10 rounded-full" onClick={() => engine.toggle()}>
+              {playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" className="ml-0.5" />}
+            </button>
+            <TBtn label="Next frame (→)" onClick={() => engine.seek(engine.currentTime + frame)}><span className="font-mono text-[10px]">+1f</span></TBtn>
+            <TBtn label="Forward 1 second" onClick={() => engine.seek(engine.currentTime + 1)} className="hidden @xs:grid"><SkipForward size={16} /></TBtn>
+            <TBtn label="Go to end" onClick={() => engine.seek(dur)}><ChevronLast size={17} /></TBtn>
+          </div>
+          <div className="order-2 ml-auto flex items-center justify-end gap-0.5 @lg:order-3">
+            <span className="mr-1 hidden font-mono text-[10px] text-ink-500 @md:inline">{W}×{H}</span>
+            <TBtn label="Safe zones" pressed={safe} onClick={() => setSafe((v) => !v)}><Frame size={15} /></TBtn>
+            <TBtn label="Fullscreen preview" onClick={() => canvas.current?.requestFullscreen?.()}><Maximize2 size={15} /></TBtn>
+          </div>
         </div>
       </div>
     </div>
   );
 }
 
-function TBtn({ label, onClick, children, pressed }: { label: string; onClick: () => void; children: React.ReactNode; pressed?: boolean }) {
+function TBtn({ label, onClick, children, pressed, className = 'grid' }: { label: string; onClick: () => void; children: React.ReactNode; pressed?: boolean; className?: string }) {
   return (
     <button aria-label={label.replace(/ \(.+\)$/, '')} data-tip={label} aria-pressed={pressed} onClick={onClick}
-      className={`grid h-8 min-w-8 place-items-center rounded-md px-1 transition-colors ${pressed ? 'bg-ember-500/15 text-ember-300' : 'text-ink-400 hover:bg-ink-800 hover:text-white'}`}>
+      className={`${className} h-9 min-w-9 place-items-center rounded-md px-1 transition-colors ${pressed ? 'bg-ember-500/15 text-ember-300' : 'text-ink-400 hover:bg-ink-800 hover:text-white'}`}>
       {children}
     </button>
   );

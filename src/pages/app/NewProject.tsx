@@ -39,7 +39,7 @@ export default function NewProject() {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <h1 className="font-display text-3xl font-bold tracking-tight">New project</h1>
+      <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">New project</h1>
       <p className="mt-1 text-ink-500 dark:text-ink-400">Choose a format. You can add media now or later in the editor.</p>
 
       <div className="mt-8 space-y-8">
@@ -52,7 +52,7 @@ export default function NewProject() {
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {(Object.keys(ASPECT_PRESETS) as AspectPreset[]).map((a) => (
               <button key={a} type="button" onClick={() => setAspect(a)} aria-pressed={aspect === a}
-                className={`rounded-xl border p-4 text-left transition ${aspect === a ? 'border-ember-500 bg-ember-500/5' : 'border-ink-200 dark:border-ink-800'}`}>
+                className={`rounded-lg border p-4 text-left transition ${aspect === a ? 'border-ember-500 bg-ember-500/5' : 'border-ink-200 dark:border-ink-800'}`}>
                 <span className="block font-semibold">{a}</span>
                 <span className="text-xs text-ink-500 dark:text-ink-400">{ASPECT_PRESETS[a].label}</span>
               </button>
@@ -68,7 +68,7 @@ export default function NewProject() {
         <div
           onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
           onDrop={(e) => { e.preventDefault(); setDrag(false); setFiles([...files, ...Array.from(e.dataTransfer.files)]); }}
-          className={`rounded-2xl border-2 border-dashed p-8 text-center transition ${drag ? 'border-ember-500 bg-ember-500/5' : 'border-ink-300 dark:border-ink-700'}`}
+          className={`rounded-lg border-2 border-dashed p-8 text-center transition ${drag ? 'border-ember-500 bg-ember-500/5' : 'border-ink-300 dark:border-ink-700'}`}
         >
           <Upload className="mx-auto mb-2 text-ink-400" />
           <p className="font-medium">Drop videos or music here</p>

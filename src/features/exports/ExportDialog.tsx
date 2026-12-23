@@ -67,7 +67,12 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const pct = state.kind === 'running' ? (state.p.phase === 'video' ? 5 + state.p.value * 93 : state.p.phase === 'audio' ? state.p.value * 5 : state.p.phase === 'finalizing' ? 99 : 0) : 0;
 
   return (
-    <Dialog open={open} onClose={close} title="Export video">
+    <Dialog open={open} onClose={close} title="Export video" footer={compat.canExport && dur > 0 && state.kind === 'idle' ? (
+      <div className="flex items-center gap-3">
+        <p className="min-w-0 flex-1 truncate text-[11px] text-ink-500"><Film size={12} className="mr-1 inline" />MP4 · {size.width}×{size.height} · {outFps} fps · {formatTime(dur)}{bitrate ? ` · ${Number(mbps)} Mbps` : ''}</p>
+        <Button variant="primary" onClick={run}><Download size={16} /> Export MP4</Button>
+      </div>
+    ) : undefined}>
       {!compat.canExport ? (
         <p className="text-sm text-red-400">This browser can't export video (WebCodecs is missing). Please use the latest Chrome or Edge.</p>
       ) : dur <= 0 ? (
@@ -75,7 +80,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       ) : state.kind === 'idle' ? (
         <div className="space-y-5">
           <div>
-            <p className="label">Frame</p>
+            <p className="section-title mb-2">Frame</p>
             <div className="flex flex-wrap gap-2" role="group" aria-label="Output frame">
               {shapes.map((s) => {
                 const r = s.w / s.h;
@@ -97,7 +102,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
             )}
           </div>
           <div>
-            <p className="label">Resolution</p>
+            <p className="section-title mb-2">Resolution</p>
             <div className="grid grid-cols-2 gap-2">
               {(Object.keys(EXPORT_PRESETS) as ExportPreset[]).map((k) => {
                 const s = presetSize(project, k, outShape);
@@ -105,7 +110,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                 return (
                   <button key={k} onClick={() => setPreset(k)} aria-pressed={preset === k} disabled={!ok}
                     title={ok ? undefined : 'Your browser cannot encode this size'}
-                    className={`rounded-xl border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${preset === k ? 'border-ember-500 bg-ember-500/5' : 'border-ink-700 hover:border-ink-500'}`}>
+                    className={`rounded-lg border px-3 py-2.5 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${preset === k ? 'border-ember-500 bg-ember-500/5' : 'border-ink-700 hover:border-ink-500'}`}>
                     <span className="block font-semibold">{EXPORT_PRESETS[k].label}</span>
                     <span className="text-xs text-ink-400">{s.width} × {s.height}{!ok ? ' · not supported here' : ''}</span>
                   </button>
@@ -114,12 +119,12 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
             </div>
           </div>
           <div>
-            <p className="label">Quality</p>
+            <p className="section-title mb-2">Quality</p>
             <div className="grid grid-cols-4 gap-2">
-              {(['low', 'medium', 'high', 'very-high'] as const).map((q) => <button key={q} onClick={() => { setQuality(q); setMbps(''); }} aria-pressed={quality === q && !bitrate} className={`rounded-xl border p-2 text-xs capitalize ${quality === q && !bitrate ? 'border-ember-500 bg-ember-500/5' : 'border-ink-700 hover:border-ink-500'}`}>{q.replace('-', ' ')}</button>)}
+              {(['low', 'medium', 'high', 'very-high'] as const).map((q) => <button key={q} onClick={() => { setQuality(q); setMbps(''); }} aria-pressed={quality === q && !bitrate} className={`rounded-lg border p-2 text-xs capitalize ${quality === q && !bitrate ? 'border-ember-500 bg-ember-500/5' : 'border-ink-700 hover:border-ink-500'}`}>{q.replace('-', ' ')}</button>)}
             </div>
           </div>
-          <details className="rounded-xl border border-ink-800 p-3">
+          <details className="rounded-lg border border-ink-800 p-3">
             <summary className="cursor-pointer text-sm text-ink-200">Advanced settings</summary>
             <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
               <label className="space-y-1"><span className="text-ink-400">Frame rate</span>
@@ -144,14 +149,13 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
               </label>
             </div>
           </details>
-          <div className="flex items-center gap-2 rounded-xl bg-ink-850 p-3 text-xs text-ink-400"><Film size={14} /> MP4 · {outFps} fps · {formatTime(dur)} long · {size.width}×{size.height}{bitrate ? ` · ${Number(mbps)} Mbps` : ''}</div>
-          <Button variant="primary" className="w-full" onClick={run}><Download size={16} /> Export MP4</Button>
+          <p className="text-[11px] leading-relaxed text-ink-500">Rendering happens on this device. Options your browser can't encode are disabled.</p>
         </div>
       ) : state.kind === 'running' ? (
         <div className="space-y-4">
           <div className="flex items-center gap-2 text-sm"><Loader2 size={16} className="animate-spin text-ember-500" /> {phaseLabel}</div>
           <div className="h-2 overflow-hidden rounded-full bg-ink-800" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
-            <div className="brand-gradient h-2 transition-[width]" style={{ width: `${pct}%` }} />
+            <div className="h-2 bg-ember-500 transition-[width]" style={{ width: `${pct}%` }} />
           </div>
           <p className="text-xs text-ink-400">{Math.round(pct)}% · keep this tab open. Everything is processed on your device.</p>
           <Button className="w-full" onClick={() => cancelRef.current?.()}>Cancel export</Button>
@@ -162,12 +166,12 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
           <p className="font-medium">Your video is ready</p>
           <p className="text-xs text-ink-400">{formatBytes(state.size)} · {state.codecs} · rendered in {state.secs.toFixed(1)}s</p>
           <video src={state.url} controls className="mx-auto max-h-56 rounded-lg bg-black" />
-          <a href={state.url} download={safeFileName(project.name, 'mp4')} className="brand-gradient inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg text-sm font-semibold text-ink-950"><Download size={16} /> Download MP4</a>
+          <a href={state.url} download={safeFileName(project.name, 'mp4')} className="btn-primary h-10 w-full text-sm"><Download size={16} /> Download MP4</a>
           <button className="text-xs text-ink-400 hover:text-white" onClick={() => setState({ kind: 'idle' })}>Export again</button>
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="flex gap-2 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-sm"><AlertTriangle size={16} className="mt-0.5 shrink-0 text-red-400" /> {state.message}</div>
+          <div className="flex gap-2 rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm"><AlertTriangle size={16} className="mt-0.5 shrink-0 text-red-400" /> {state.message}</div>
           <Button className="w-full" onClick={() => setState({ kind: 'idle' })}>Back</Button>
         </div>
       )}

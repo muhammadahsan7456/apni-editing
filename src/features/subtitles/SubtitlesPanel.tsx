@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Captions, Download, FileUp, Loader2, ShieldCheck, Trash2, X, Minus, Plus, Sparkles } from 'lucide-react';
+import { Captions, Download, FileUp, Loader2, ShieldCheck, Trash2, X, Minus, Plus, Sparkles, AlignLeft, AlignCenter, AlignRight } from 'lucide-react';
 import type { AudioClip, Project, VideoClip } from '../../types/project';
 import { useEditor, useProject } from '../../stores/editorStore';
 import { getMedia } from '../../services/storage';
@@ -33,6 +33,7 @@ export function SubtitlesPanel() {
   const [sourceId, setSourceId] = useState<string>('');
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState<{ label: string; value: number } | null>(null);
+  const [result, setResult] = useState<{ kind: 'done' | 'failed' | 'cancelled'; text: string } | null>(null);
   const job = useRef<{ cancel: () => void } | null>(null);
   const srtInput = useRef<HTMLInputElement>(null);
   const support = useMemo(() => speechSupported(), []);
@@ -52,6 +53,7 @@ export function SubtitlesPanel() {
     if (!src) return;
     const blob = await getMedia(src.assetId);
     if (!blob) { toast.error('The media file for this clip is missing.'); return; }
+    setResult(null);
     setBusy({ label: cached ? 'Loading speech model…' : 'Downloading speech model…', value: 0 });
     const clip = src;
     const found: Segment[] = [];
@@ -68,14 +70,16 @@ export function SubtitlesPanel() {
       const segs = await j.promise;
       setCached(true);
       const mapped = toCues(segs.map((s) => ({ start: sourceToTimeline(clip, s.start), end: sourceToTimeline(clip, s.end), text: s.text })));
-      if (!mapped.length) toast.error('No speech was recognised in this clip.');
+      if (!mapped.length) { toast.error('No speech was recognised in this clip.'); setResult({ kind: 'failed', text: 'No speech was recognised in this clip. Check the language and that the clip has audible speech.' }); }
       else {
         let n = 0;
         apply((p) => { const r = placeSubtitles(p, mapped, { from: clip.start, to: clipEnd(clip) }); n = r.count; return r.project; });
         toast.success(`Added ${n} subtitle${n > 1 ? 's' : ''}. Edit the text below or on the timeline.`);
+        setResult({ kind: 'done', text: `${n} subtitle${n > 1 ? 's' : ''} added to the Subtitles track.` });
       }
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'AbortError')) toast.error(e instanceof Error ? e.message : 'Transcription failed.');
+      if (e instanceof DOMException && e.name === 'AbortError') setResult({ kind: 'cancelled', text: 'Cancelled. Nothing was changed.' });
+      else { const m = e instanceof Error ? e.message : 'Transcription failed.'; toast.error(m); setResult({ kind: 'failed', text: m }); }
       void isModelCached().then(setCached);
     }
     job.current = null;
@@ -119,7 +123,12 @@ export function SubtitlesPanel() {
       </div>
 
       <section className="card space-y-3 p-3" aria-label="Auto subtitles">
-        <div className="flex items-center gap-2 text-sm font-medium text-ink-100"><Sparkles size={15} className="text-ember-400" /> Auto-generate</div>
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2 text-sm font-medium text-ink-100"><Sparkles size={15} className="text-ember-400" /> Auto-generate</span>
+          <span data-testid="model-status" className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${busy ? 'bg-ember-500/15 text-ember-300' : cached ? 'bg-lagoon-500/15 text-lagoon-400' : 'bg-ink-800 text-ink-400'}`}>
+            {busy ? (busy.label.startsWith('Downloading') ? 'Downloading model' : busy.label.startsWith('Loading') ? 'Loading model' : 'Transcribing') : cached === null ? 'Checking…' : cached ? 'Model ready' : 'Model not downloaded'}
+          </span>
+        </div>
         {!support.ok ? <p className="text-xs text-red-300">{support.reason} You can still import an .srt file below.</p> : !sources.length ? (
           <p className="text-xs text-ink-400">Add a video or audio clip with sound to the timeline first.</p>
         ) : (
@@ -137,11 +146,14 @@ export function SubtitlesPanel() {
             {busy ? (
               <div className="space-y-2" role="status">
                 <div className="flex items-center gap-2 text-xs text-ink-200"><Loader2 size={13} className="animate-spin" /> {busy.label}</div>
-                <div className="h-1.5 overflow-hidden rounded-full bg-ink-800"><div className="brand-gradient h-full transition-[width]" style={{ width: `${Math.round(busy.value * 100)}%` }} /></div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-ink-800"><div className="h-full bg-ember-500 transition-[width]" style={{ width: `${Math.round(busy.value * 100)}%` }} /></div>
                 <button className="btn-secondary w-full" onClick={() => job.current?.cancel()}><X size={13} /> Cancel</button>
               </div>
             ) : (
               <button className="btn-primary h-9 w-full text-xs" onClick={start}><Captions size={14} /> Generate subtitles</button>
+            )}
+            {result && !busy && (
+              <p role="status" className={`rounded-md px-2.5 py-2 text-[11px] leading-relaxed ${result.kind === 'done' ? 'bg-lagoon-500/10 text-lagoon-300' : result.kind === 'failed' ? 'bg-red-500/10 text-red-300' : 'bg-ink-800 text-ink-300'}`}>{result.text}</p>
             )}
             <p className="text-[11px] leading-relaxed text-ink-500">
               {cached ? `${SPEECH_MODEL.name} is stored in this browser.` : `First use downloads ${SPEECH_MODEL.name} (about ${SPEECH_MODEL.sizeMb} MB) once.`} Roughly real-time or faster on a modern laptop; existing subtitles in this clip's time range are replaced.
@@ -167,6 +179,16 @@ export function SubtitlesPanel() {
           </select>
           <Slider label="Subtitle size" value={style.fontSize} min={24} max={120} step={1} unit=" px" onChange={(v) => setStyle({ fontSize: v }, false)} onCommit={endDrag} />
           <Slider label="Vertical position" value={Math.round(style.y * 100)} min={5} max={95} step={1} unit="%" onChange={(v) => setStyle({ y: v / 100 }, false)} onCommit={endDrag} />
+          <div className="flex items-center justify-between text-xs text-ink-300">Alignment
+            <div className="flex rounded-md border border-ink-700 p-0.5" role="group" aria-label="Subtitle alignment">
+              {(['left', 'center', 'right'] as const).map((a) => (
+                <button key={a} aria-pressed={style.align === a} aria-label={`Align ${a}`} onClick={() => setStyle({ align: a, x: a === 'left' ? 0.08 : a === 'right' ? 0.92 : 0.5 })}
+                  className={`grid h-7 w-8 place-items-center rounded ${style.align === a ? 'bg-ink-700 text-white' : 'text-ink-400 hover:text-ink-100'}`}>
+                  {a === 'left' ? <AlignLeft size={14} /> : a === 'center' ? <AlignCenter size={14} /> : <AlignRight size={14} />}
+                </button>
+              ))}
+            </div>
+          </div>
           <Slider label="Outline" value={style.outlineWidth} min={0} max={10} step={1} unit=" px" onChange={(v) => setStyle({ outlineWidth: v }, false)} onCommit={endDrag} />
           <div className="flex items-center gap-3 text-xs text-ink-300">
             <label className="flex items-center gap-2">Text <input type="color" aria-label="Subtitle colour" value={style.color} onChange={(e) => setStyle({ color: e.target.value })} className="h-7 w-9 rounded border border-ink-700 bg-transparent" /></label>

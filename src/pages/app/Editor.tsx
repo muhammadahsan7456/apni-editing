@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Loader2, PanelLeft, SlidersHorizontal } from 'lucide-react';
+import { Loader2, SlidersHorizontal } from 'lucide-react';
 import { PreviewEngine } from '../../engine/preview';
 import { getMedia, getProject, purgeOrphanMedia, saveProject } from '../../services/storage';
 import { isValidProject, migrateProject } from '../../services/projects';
@@ -9,7 +9,11 @@ import { useSettings } from '../../stores/settingsStore';
 import { useApplyTheme } from '../../hooks/useTheme';
 import { EngineContext } from '../../features/editor/context';
 import { TopBar } from '../../features/editor/TopBar';
-import { LeftPanel } from '../../features/editor/LeftPanel';
+import { LeftPanel, ToolContent, ToolRail } from '../../features/editor/LeftPanel';
+import { TOOL_TABS } from '../../features/editor/toolTabs';
+import { Sheet } from '../../components/ui/Sheet';
+import { useLayout, useMinWidth } from '../../hooks/useBreakpoint';
+import { useWorkspace, type ToolTab } from '../../stores/workspaceStore';
 import { Inspector } from '../../features/editor/Inspector';
 import { Preview } from '../../features/editor/Preview';
 import { Timeline } from '../../features/timeline/Timeline';
@@ -29,7 +33,7 @@ export default function EditorPage() {
   const [error, setError] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [mobilePanel, setMobilePanel] = useState<'tools' | 'props'>('tools');
+  const layout = useLayout();
   const engine = useMemo(() => new PreviewEngine(getMedia), []);
 
   // load project
@@ -122,24 +126,97 @@ export default function EditorPage() {
   return (
     <EngineContext.Provider value={engine}>
       <div className="flex h-[100dvh] flex-col overflow-hidden bg-ink-950 text-ink-100">
-        <TopBar onExport={() => { engine.pause(); setExportOpen(true); }} onSave={save} onShortcuts={() => setShortcutsOpen(true)} />
-        {/* Desktop: 3 columns. Mobile/tablet: preview + switchable panel. */}
-        <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[340px_minmax(0,1fr)_300px] lg:grid-rows-1">
-          <aside className="hidden min-h-0 border-r border-ink-800 bg-ink-900 lg:block"><LeftPanel /></aside>
-          <section className="min-h-0 min-w-0"><Preview /></section>
-          <aside className="hidden min-h-0 border-l border-ink-800 bg-ink-900 lg:block"><Inspector /></aside>
-          <div className="flex h-64 min-h-0 flex-col border-t border-ink-800 bg-ink-900 lg:hidden">
-            <div className="flex border-b border-ink-800 text-xs">
-              <button onClick={() => setMobilePanel('tools')} aria-pressed={mobilePanel === 'tools'} className={`flex flex-1 items-center justify-center gap-1 py-2 ${mobilePanel === 'tools' ? 'text-ember-400' : 'text-ink-400'}`}><PanelLeft size={14} /> Tools</button>
-              <button onClick={() => setMobilePanel('props')} aria-pressed={mobilePanel === 'props'} className={`flex flex-1 items-center justify-center gap-1 py-2 ${mobilePanel === 'props' ? 'text-ember-400' : 'text-ink-400'}`}><SlidersHorizontal size={14} /> Edit selected</button>
-            </div>
-            <div className="min-h-0 flex-1">{mobilePanel === 'tools' ? <LeftPanel /> : <Inspector />}</div>
-          </div>
-        </div>
-        <div className="h-[34vh] min-h-[190px] shrink-0 border-t border-ink-800"><Timeline /></div>
+        <TopBar layout={layout} onExport={() => { engine.pause(); setExportOpen(true); }} onSave={save} onShortcuts={() => setShortcutsOpen(true)} />
+        {layout === 'desktop' ? <DesktopWorkspace /> : layout === 'tablet' ? <TabletWorkspace /> : <PhoneWorkspace />}
         <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} />
         <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       </div>
     </EngineContext.Provider>
+  );
+}
+
+/** Drag handle between the workspace and the timeline (desktop / tablet). */
+function TimelineResizer() {
+  const setH = useWorkspace((s) => s.setTimelineH);
+  return (
+    <div role="separator" aria-orientation="horizontal" aria-label="Resize timeline" tabIndex={0}
+      onKeyDown={(e) => { const h = useWorkspace.getState().timelineH; if (e.key === 'ArrowUp') setH(h + 20); if (e.key === 'ArrowDown') setH(h - 20); }}
+      onPointerDown={(e) => {
+        const y0 = e.clientY, h0 = useWorkspace.getState().timelineH;
+        const max = window.innerHeight - 260;
+        const move = (ev: PointerEvent) => setH(Math.min(max, h0 + (y0 - ev.clientY)));
+        const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); document.body.style.cursor = ''; };
+        document.body.style.cursor = 'row-resize';
+        window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+      }}
+      className="group relative z-10 h-1.5 shrink-0 cursor-row-resize bg-ink-950 outline-none focus-visible:bg-ember-500/60">
+      <span className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-ink-800 transition-colors group-hover:bg-ember-500/70" />
+    </div>
+  );
+}
+
+function DesktopWorkspace() {
+  const h = useWorkspace((s) => s.timelineH);
+  return (
+    <>
+      <div className="grid min-h-0 flex-1 grid-cols-[340px_minmax(0,1fr)_304px]">
+        <aside className="min-h-0 border-r border-ink-800 bg-ink-900" aria-label="Tools panel"><LeftPanel /></aside>
+        <section className="min-h-0 min-w-0" aria-label="Preview"><Preview /></section>
+        <aside className="min-h-0 border-l border-ink-800 bg-ink-900" aria-label="Properties"><Inspector /></aside>
+      </div>
+      <TimelineResizer />
+      <div className="shrink-0 border-t border-ink-800" style={{ height: h }}><Timeline /></div>
+    </>
+  );
+}
+
+function TabletWorkspace() {
+  const { tool, toolOpen, setTool, setToolOpen, inspectorOpen, setInspectorOpen } = useWorkspace();
+  const wide = useMinWidth(1024); // tablet landscape: inspector stays docked
+  const h = useWorkspace((s) => s.timelineH);
+  return (
+    <div className="flex min-h-0 flex-1">
+      <ToolRail active={toolOpen ? tool : null} onPick={(t) => { if (toolOpen && t === tool) setToolOpen(false); else { setTool(t); setToolOpen(true); } }} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1">
+          <section className="relative min-h-0 min-w-0 flex-1" aria-label="Preview">
+            <Preview />
+            <Sheet open={toolOpen} side="left" title={TOOL_TABS.find((t) => t.id === tool)?.label ?? 'Tools'} onClose={() => setToolOpen(false)}><ToolContent tab={tool} /></Sheet>
+            {!wide && <Sheet open={inspectorOpen} side="right" title="Properties" onClose={() => setInspectorOpen(false)}><Inspector /></Sheet>}
+          </section>
+          {wide && <aside className="min-h-0 w-[288px] shrink-0 border-l border-ink-800 bg-ink-900" aria-label="Properties"><Inspector /></aside>}
+        </div>
+        <TimelineResizer />
+        <div className="shrink-0 border-t border-ink-800" style={{ height: Math.min(h, 360) }}><Timeline /></div>
+      </div>
+    </div>
+  );
+}
+
+function PhoneWorkspace() {
+  const { tool, toolOpen, setTool, setToolOpen, inspectorOpen, setInspectorOpen } = useWorkspace();
+  const hasSel = useEditor((s) => !!s.selectedClipId);
+  const open = (t: ToolTab) => { setInspectorOpen(false); if (toolOpen && t === tool) setToolOpen(false); else { setTool(t); setToolOpen(true); } };
+  return (
+    <>
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <section className="min-h-[200px] flex-1" aria-label="Preview"><Preview /></section>
+        <div className="h-[min(38dvh,300px)] shrink-0 border-t border-ink-800"><Timeline /></div>
+        <Sheet open={toolOpen} side="bottom" title={TOOL_TABS.find((t) => t.id === tool)?.label ?? 'Tools'} onClose={() => setToolOpen(false)} className="h-[62%]"><ToolContent tab={tool} /></Sheet>
+        <Sheet open={inspectorOpen} side="bottom" title="Properties" onClose={() => setInspectorOpen(false)} className="h-[62%]"><Inspector /></Sheet>
+      </div>
+      <nav aria-label="Editor tools" className="pb-safe scrollbar-none flex shrink-0 overflow-x-auto border-t border-ink-800 bg-ink-900">
+        <button onClick={() => { setToolOpen(false); setInspectorOpen(!inspectorOpen); }} aria-pressed={inspectorOpen}
+          className={`relative flex h-14 min-w-[64px] shrink-0 flex-col items-center justify-center gap-0.5 border-r border-ink-800 px-2 text-[10px] font-medium ${inspectorOpen ? 'text-ember-400' : hasSel ? 'text-ink-100' : 'text-ink-400'}`}>
+          <SlidersHorizontal size={19} strokeWidth={1.75} />Edit{hasSel && !inspectorOpen && <span className="absolute right-4 top-2.5 h-1.5 w-1.5 rounded-full bg-ember-500" aria-hidden />}
+        </button>
+        {TOOL_TABS.map(({ id, label, icon: Icon }) => (
+          <button key={id} onClick={() => open(id)} aria-pressed={toolOpen && tool === id}
+            className={`flex h-14 min-w-[64px] shrink-0 flex-col items-center justify-center gap-0.5 px-2 text-[10px] font-medium ${toolOpen && tool === id ? 'text-ember-400' : 'text-ink-400'}`}>
+            <Icon size={19} strokeWidth={1.75} />{label}
+          </button>
+        ))}
+      </nav>
+    </>
   );
 }

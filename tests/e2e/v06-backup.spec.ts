@@ -13,8 +13,8 @@ test('back up a project, delete it, restore it, and reject damaged files', async
   await waitSaved(page);
   const original = await savedProject(page);
   await page.goto('/app/projects');
-  const card = page.getByRole('button', { name: /^Back up / });
-  const [dl] = await Promise.all([page.waitForEvent('download'), card.first().click()]);
+  await page.getByRole('button', { name: /^Project actions for / }).first().click();
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Back up (.apni)' }).click()]);
   const file = info.outputPath('project.apni');
   await dl.saveAs(file);
   expect(dl.suggestedFilename()).toMatch(/\.apni$/);
@@ -23,7 +23,8 @@ test('back up a project, delete it, restore it, and reject damaged files', async
   expect(buf.length).toBeGreaterThan(200_000); // contains the media
 
   // delete the original
-  await page.getByRole('button', { name: 'Delete' }).first().click();
+  await page.getByRole('button', { name: /^Project actions for / }).first().click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
   await expect(page.getByText('No projects yet.')).toBeVisible();
 

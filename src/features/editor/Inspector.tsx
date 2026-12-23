@@ -58,14 +58,14 @@ function ProjectProps({ project }: { project: Project }) {
     <>
       <h2 className="mb-4 text-sm font-semibold text-ink-100">Project</h2>
       <div className="space-y-4">
-        <div className="rounded-xl border border-ink-800 bg-ink-850/60 p-3">
+        <div className="rounded-lg border border-ink-800 bg-ink-850/60 p-3">
           <p className="text-sm text-ink-100">{project.settings.width} × {project.settings.height} · {project.settings.fps} fps</p>
           <p className="mt-1 text-xs text-ink-500">{project.assets.filter((a) => a.kind !== 'lut').length} media files · {project.tracks.reduce((n, t) => n + t.clips.length, 0)} clips · {project.tracks.length} tracks</p>
         </div>
         <label className="flex items-center justify-between text-xs text-ink-300">Background colour
           <input type="color" aria-label="Background colour" value={project.settings.background} onChange={(e) => live((p) => ({ ...p, settings: { ...p.settings, background: e.target.value } }))} onBlur={commit} className="h-8 w-12 cursor-pointer rounded border-0 bg-transparent" />
         </label>
-        <p className="rounded-xl bg-ink-850 p-3 text-xs leading-relaxed text-ink-400">Select a clip on the timeline to edit it. Press <kbd className="kbd">S</kbd> to split at the playhead, <kbd className="kbd">Space</kbd> to play.</p>
+        <p className="rounded-lg bg-ink-850 p-3 text-xs leading-relaxed text-ink-400">Select a clip on the timeline to edit it. Press <kbd className="kbd">S</kbd> to split at the playhead, <kbd className="kbd">Space</kbd> to play.</p>
       </div>
     </>
   );
