@@ -6,6 +6,7 @@ import type {
   Adjustments, AudioClip, Clip, Curves, ImageClip, MediaAsset, Project, TextClip, Track, TrackType, Transform, Transition, VideoClip,
 } from '../types/project';
 import { uid } from '../utils/id';
+import { buildReframe, type ReframeSettings } from './reframe';
 import { retimeKeyframes, retimeList, valueAt } from './animation';
 
 export const MIN_CLIP = 0.1; // seconds
@@ -758,4 +759,31 @@ export function addBackgroundLayer(p: Project, clipId: string, asset: MediaAsset
     : { id, start: clip.start, type: 'video', assetId: asset.id, in: 0, out: Math.min(asset.duration, dur), speed: 1, volume: 1, muted: true, fadeIn: 0, fadeOut: 0, preservePitch: true, adjustments: defaultAdjustments(), transform, ...visual };
   nt.clips = [newClip];
   return { project: touch({ ...base, tracks }), clipId: id };
+}
+
+/**
+ * Smart reframe: (re)build the clip's scale and X/Y keyframes from its subject track and framing choices.
+ * Other keyframes (opacity, effects…) are kept. `srcW`/`srcH` = the source picture size.
+ */
+export function applyReframe(p: Project, clipId: string, r: ReframeSettings, srcW: number, srcH: number): Project {
+  const c = findClip(p, clipId)?.clip;
+  if (!c || c.type !== 'video') return p;
+  const res = buildReframe(c, r, srcW, srcH);
+  const keyframes = { ...c.keyframes };
+  if (res.x.length) { keyframes.x = res.x; keyframes.y = res.y; } else { delete keyframes.x; delete keyframes.y; }
+  delete keyframes.scale;
+  return updateClip<VideoClip>(p, clipId, {
+    transform: { ...c.transform, scale: res.scale, x: 0, y: 0 },
+    keyframes,
+    reframe: { ...r, lost: res.lost },
+  });
+}
+
+/** Undo a smart reframe: back to the normal "fit inside the frame" picture. */
+export function clearReframe(p: Project, clipId: string): Project {
+  const c = findClip(p, clipId)?.clip;
+  if (!c || c.type !== 'video') return p;
+  const keyframes = { ...c.keyframes };
+  delete keyframes.x; delete keyframes.y; delete keyframes.scale;
+  return updateClip<VideoClip>(p, clipId, { transform: { ...c.transform, scale: 1, x: 0, y: 0 }, keyframes, reframe: null });
 }

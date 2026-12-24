@@ -1,5 +1,16 @@
 # QA Report — Remaining Features Mission
 
+## Feature 3 — Subject-tracking smart reframe (2026-12-25)
+
+| Check | Result |
+|---|---|
+| typecheck / lint / build | ✅ |
+| Unit (Vitest) | ✅ 107/107 (adds tests/unit/reframe.test.ts: cover scale, no empty edges, follow, hold-then-drift on loss, speed mapping, manual shift) |
+| v08-reframe (Chromium + Firefox) | ✅ 4/4: 9:16 tracking, preview centre pixel on the moving red box at 0.5/2/3.4 s, manual shift + undo, exported MP4 (ffmpeg) has the box centred at the same times, remove reframe, 1:1 → 4:5, cancel, rotated clip refused |
+| Full regression E2E | ✅ 181/181 (desktop Chromium 80, Firefox + mobile Chromium 101) |
+
+Not tested: real people footage (fixture is a synthetic moving box), Windows Chrome/Edge, Safari, phones.
+
 ## Feature 2 — AI background removal (2026-12-25)
 
 Environment as below. Model served from a local mirror in tests (the real download path was exercised in the app; live test checks the deployed bundle).

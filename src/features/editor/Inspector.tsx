@@ -22,6 +22,7 @@ import { MATTE_MODEL, MAX_MATTE_SECONDS, isVisionModelCached, removeBackground, 
 import { MATTE_QUALITY, type MatteQuality } from '../../engine/matte';
 import { putMedia } from '../../services/storage';
 import { uid } from '../../utils/id';
+import { ReframeTool } from './ReframeTool';
 import { Dialog } from '../../components/ui/Dialog';
 
 /** Live edits (slider drags) update without undo steps; releasing creates ONE undo step. */
@@ -144,6 +145,7 @@ function VisualEdit({ clip }: { clip: VisualClip }) {
           <Slider label="Bottom" value={clip.transform.crop.bottom} min={0} max={0.45} step={0.005} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => crop({ bottom: v })} onCommit={commit} />
         </>}
       </Section>
+      {clip.type === 'video' && <Section title="Smart reframe"><ReframeTool clip={clip} /></Section>}
       {clip.type === 'video' && <BackgroundProps clip={clip} />}
       <MaskProps clip={clip} />
       <ChromaProps clip={clip} />

@@ -18,7 +18,7 @@ Honest list of what Apni Editing does not do (yet), and why. Updated as the miss
 - The preview's EQ is played by the browser's audio engine; the export applies the same formulas itself. Automated tests measure the exported audio; the preview sound is not measured automatically.
 
 ## Smart tools
-- **Smart reframe with subject tracking is not available.** Changing the shape at export uses Fit (bars) or Fill (centre crop); the crop does not follow a person.
+- **Smart reframe** tracks the most active, eye-catching part of the picture with a motion + contrast heuristic. It is not face/person recognition and not a trained model: with several movers it follows the strongest one, a still subject on a plain background can be missed (the frame then stays centred, and you can move it by hand), and busy backgrounds or camera shake can pull the frame away. Tracking runs 5 times per second; rotated clips must be set to rotation 0 first; changing the project shape later needs **Update framing**.
 - **Background removal and subject segmentation are not available.** They need an on-device segmentation model (tens of MB) run on every frame, which is too slow for export on ordinary laptops in this architecture. Chroma key (green screen) is the practical alternative (Phase 10).
 - **Smart clip suggestions** (picking highlights automatically) are not available.
 - Loudness normalisation uses a simplified gated RMS measurement, not a certified EBU R128/LUFS meter.

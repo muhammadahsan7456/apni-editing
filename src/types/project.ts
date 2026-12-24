@@ -3,6 +3,7 @@
  * Everything the editor needs to reopen a project lives here (no UI-only state).
  * Times are in seconds.
  */
+import type { ReframeSettings } from '../engine/reframe';
 
 /** 'lut' = a colour look-up table (.cube) used by clip colour grading; 'font' = an uploaded font file. */
 export type MediaKind = 'video' | 'audio' | 'image' | 'lut' | 'font';
@@ -130,6 +131,8 @@ export interface VideoClip extends ClipBase, VisualProps {
   chroma?: ChromaKey | null;
   /** AI background removal: a matte video made on this device (see engine/matte.ts). */
   bgRemoval?: BackgroundRemoval | null;
+  /** Smart reframe: subject track + framing choices; the result lives in transform.scale and keyframes x/y. */
+  reframe?: ReframeSettings | null;
   /** Set while the clip plays a reversed copy: the original asset and range, to play forward again. */
   reversed?: { assetId: string; in: number; out: number } | null;
 }

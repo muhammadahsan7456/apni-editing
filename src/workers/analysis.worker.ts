@@ -8,13 +8,15 @@ import { ALL_FORMATS, AudioSampleSink, BlobSource, CanvasSink, Input } from 'med
 export type AnalysisRequest =
   | { type: 'silence'; blob: Blob; from: number; to: number; thresholdDb: number; minSilence: number; padding: number }
   | { type: 'scenes'; blob: Blob; from: number; to: number; sensitivity: number }
-  | { type: 'loudness'; blob: Blob; from: number; to: number };
+  | { type: 'loudness'; blob: Blob; from: number; to: number }
+  | { type: 'subject'; blob: Blob; from: number; to: number };
 
 export type AnalysisMessage =
   | { type: 'progress'; value: number }
   | { type: 'silence'; ranges: [number, number][]; total: number }
   | { type: 'scenes'; cuts: number[] }
   | { type: 'loudness'; activeDb: number; peakDb: number }
+  | { type: 'subject'; samples: { t: number; cx: number; cy: number; conf: number }[]; width: number; height: number }
   | { type: 'error'; message: string };
 
 const post = (m: AnalysisMessage) => (self as unknown as Worker).postMessage(m);
@@ -23,6 +25,7 @@ self.onmessage = async (e: MessageEvent<AnalysisRequest>) => {
   try {
     if (e.data.type === 'silence') await silence(e.data);
     else if (e.data.type === 'loudness') await loudness(e.data);
+    else if (e.data.type === 'subject') await subject(e.data);
     else await scenes(e.data);
   } catch (err) {
     post({ type: 'error', message: err instanceof Error ? err.message : String(err) });
@@ -149,4 +152,73 @@ async function scenes(r: Extract<AnalysisRequest, { type: 'scenes' }>) {
     if (x.d >= threshold && (!cuts.length || x.t - cuts[cuts.length - 1] > 0.6)) cuts.push(x.t - STEP / 2);
   }
   post({ type: 'scenes', cuts: cuts.filter((c) => c > r.from + 0.2 && c < r.to - 0.2) });
+}
+
+/**
+ * Subject finder for smart reframe. A heuristic, not a trained model: every 0.2 s the picture is cut into a
+ * 24x14 grid and each cell scores "how much it moved since the last sample" plus "how different it looks
+ * from the rest of the frame". The strongest blob wins (smaller, far-away movers are ignored), and the
+ * confidence says how clear that win was. Nothing leaves the device.
+ */
+async function subject(r: Extract<AnalysisRequest, { type: 'subject' }>) {
+  const input = new Input({ source: new BlobSource(r.blob), formats: ALL_FORMATS });
+  const track = await input.getPrimaryVideoTrack();
+  if (!track) throw new Error('This clip has no video to analyse.');
+  const STEP = 0.2, GW = 24, GH = 14, PW = 96, PH = 56;
+  const times: number[] = [];
+  for (let t = r.from; t < r.to - 0.01; t += STEP) times.push(t);
+  if (!times.length) times.push(r.from);
+  const sink = new CanvasSink(track, { width: PW, height: PH, fit: 'fill', poolSize: 1 });
+  const out: { t: number; cx: number; cy: number; conf: number }[] = [];
+  let prev: Float32Array | null = null;
+  let i = 0;
+  const cellW = PW / GW, cellH = PH / GH;
+  for await (const wc of sink.canvasesAtTimestamps(times)) {
+    const t = times[i++];
+    if (!wc) continue;
+    const ctx = (wc.canvas as OffscreenCanvas).getContext('2d') as OffscreenCanvasRenderingContext2D;
+    const px = ctx.getImageData(0, 0, PW, PH).data;
+    const cur = new Float32Array(PW * PH * 3);
+    for (let k = 0, j = 0; k < px.length; k += 4) { cur[j++] = px[k]; cur[j++] = px[k + 1]; cur[j++] = px[k + 2]; }
+    // median colour of the frame = "background"
+    const med = [0, 0, 0];
+    for (let ch = 0; ch < 3; ch++) {
+      const hist = new Uint32Array(256);
+      for (let k = ch; k < cur.length; k += 3) hist[cur[k] | 0]++;
+      let acc = 0; const half = (PW * PH) / 2;
+      for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= half) { med[ch] = v; break; } }
+    }
+    let total = 0;
+    if (prev) { for (let k = 0; k < cur.length; k++) total += Math.abs(cur[k] - prev[k]); total /= cur.length * 255; }
+    const cut = total > 0.3; // a scene cut moves every cell: ignore motion for that sample
+    const motion = new Float32Array(GW * GH), salient = new Float32Array(GW * GH);
+    for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) {
+      const gi = Math.min(GH - 1, (y / cellH) | 0) * GW + Math.min(GW - 1, (x / cellW) | 0);
+      const o = (y * PW + x) * 3;
+      salient[gi] += (Math.abs(cur[o] - med[0]) + Math.abs(cur[o + 1] - med[1]) + Math.abs(cur[o + 2] - med[2])) / 765;
+      if (prev && !cut) motion[gi] += (Math.abs(cur[o] - prev[o]) + Math.abs(cur[o + 1] - prev[o + 1]) + Math.abs(cur[o + 2] - prev[o + 2])) / 765;
+    }
+    const per = cellW * cellH;
+    const energy = new Float32Array(GW * GH);
+    for (let g = 0; g < energy.length; g++) energy[g] = motion[g] / per + 0.5 * (salient[g] / per);
+    // strongest 3x3 neighbourhood
+    let best = -1, bx = 0, by = 0;
+    for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
+      let s = 0, n = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const yy = gy + dy, xx = gx + dx; if (yy < 0 || yy >= GH || xx < 0 || xx >= GW) continue; s += energy[yy * GW + xx]; n++; }
+      s /= n;
+      if (s > best) { best = s; bx = gx; by = gy; }
+    }
+    let wsum = 0, sx = 0, sy = 0;
+    for (let gy = Math.max(0, by - 3); gy <= Math.min(GH - 1, by + 3); gy++) for (let gx = Math.max(0, bx - 3); gx <= Math.min(GW - 1, bx + 3); gx++) {
+      const w = energy[gy * GW + gx] ** 2; wsum += w; sx += w * (gx + 0.5); sy += w * (gy + 0.5);
+    }
+    const conf = Math.min(1, best / 0.08);
+    out.push(wsum > 0 ? { t, cx: sx / wsum / GW, cy: sy / wsum / GH, conf } : { t, cx: 0.5, cy: 0.5, conf: 0 });
+    prev = cur;
+    if (i % 5 === 0) post({ type: 'progress', value: i / times.length });
+  }
+  input.dispose?.();
+  if (!out.length) throw new Error('No frames could be read from this clip.');
+  post({ type: 'subject', samples: out, width: 0, height: 0 });
 }

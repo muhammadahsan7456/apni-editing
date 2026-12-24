@@ -27,7 +27,8 @@ Tested in: Linux Chromium (desktop + Pixel 7 emulation) and Linux Firefox, local
 | Subtitles | Karaoke / current-word highlight, caption animation, split/merge/add, speaker labels | ✅ (word timing estimated) | Subtitles → Style / list | v07-subtitles |
 | Subtitles | Speaker diarisation | ⛔ | — | KNOWN_LIMITATIONS |
 | Smart | Silence removal, scene cuts, loudness normalise, clean voice | ✅ | Smart tool | v02-features, v07-smart |
-| Smart | Subject-tracking reframe, background removal, clip suggestions | ⛔ | — | KNOWN_LIMITATIONS |
+| Smart | Subject-tracking smart reframe (16:9, 9:16, 1:1, 4:5; manual zoom/shift/steadiness; heuristic subject finder; export matches preview) | ✅ (up to 15 min per run; upright clips) | Inspector → Smart reframe | v08-reframe (Chromium + Firefox), unit reframe |
+| Smart | Clip suggestions | ⛔ | — | KNOWN_LIMITATIONS |
 | Text | Presets incl. lower thirds, font upload, letter/line spacing, outline/shadow/box, animations | ✅ | Text tool, Text inspector | qa-editor, v07-text |
 | Graphics | Stickers, shapes (6 kinds, any colour) | ✅ | Stickers tool, Text tool → Shapes | v02-features, v07-text |
 | Visual | Crop, transform, PiP via overlay, masks (rect/ellipse, feather, invert), chroma key | ✅ | Edit tab | v07-masks |
