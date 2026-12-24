@@ -28,5 +28,6 @@ What the suites check (examples): saved project JSON after each edit and undo; p
 6. Subtitles tool → Generate (accept the one-time model download) → pick **Karaoke** style.
 7. Export → 1080p → Advanced: check that **AAC** is offered → Export MP4 → play the file in Windows Media Player / VLC. Check picture, sound and captions.
 8. Projects page → Back up (.apni) → delete the project → Restore the backup.
+9. Reverse: select a video clip → Edit → Speed → **Reverse clip**. Wait for the progress bar. Play the clip: picture and sound run backwards. Export and check the file plays backwards too. Then press **Play forward**.
 
 Write down any step that fails (with a screenshot) and send it back.

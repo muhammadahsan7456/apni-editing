@@ -21,6 +21,8 @@ export interface MediaAsset {
   waveform?: number[]; // normalized peaks 0..1 (audio files)
   /** For kind 'font': the family name text clips use. */
   fontFamily?: string;
+  /** Made on this device from another asset (e.g. a reversed copy). */
+  derived?: { op: 'reverse'; from: string; in: number; out: number };
   createdAt: number;
 }
 
@@ -126,6 +128,8 @@ export interface VideoClip extends ClipBase, VisualProps {
   transform: Transform;
   mask?: ClipMask | null;
   chroma?: ChromaKey | null;
+  /** Set while the clip plays a reversed copy: the original asset and range, to play forward again. */
+  reversed?: { assetId: string; in: number; out: number } | null;
 }
 
 /** A still image (PNG/JPG/WebP, transparency kept) or sticker placed on a video track (layer). */

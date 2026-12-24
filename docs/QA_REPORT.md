@@ -1,3 +1,21 @@
+# QA Report — Remaining Features Mission
+
+## Feature 1 — Reverse playback (2026-12-24)
+
+Environment: Linux arm64 sandbox; Playwright Chromium (desktop + Pixel 7 emulation) and Firefox; ffmpeg/ffprobe for output checks. **NOT TESTED:** Windows Chrome/Edge, macOS, Safari/iOS, real phones.
+
+| Check | Result |
+|---|---|
+| typecheck / lint (oxlint) / build | ✅ 0 errors, 0 warnings |
+| Unit (Vitest) | ✅ 100/100 (adds tests/unit/reverse.test.ts) |
+| v08-reverse (Chromium + Firefox) | ✅ 6/6 |
+| E2E full suite | ✅ 173/173 (desktop Chromium 76 incl. perf, Firefox + mobile Chromium 97) |
+| Perf (60 MB / 60 s 1080p) | ✅ import 1.1 s · 10 splits 3.2 s · 10 undos 0.67 s · 720p export 51 s · heap 10–16 MB |
+
+Output checks on the exported MP4: first frame bright / last frame dark (source ramps dark → bright), the beep moves from the start to the end, video and audio durations match (±0.15 s); trimmed + 2× speed reversed export; reload keeps the reversed clip; undo restores forward play; Cancel leaves the clip and media library unchanged; reversing the same range again reuses the stored copy.
+
+---
+
 # QA Report — Master Development Mission (2026-12-24)
 
 Environment: Linux arm64 sandbox; Playwright Chromium (desktop 1440×900 and Pixel 7 emulation) and Firefox (no WebGL2 → CPU colour path); ffmpeg/ffprobe for output checks. Live checks against https://apni-editing.vercel.app through the machine's proxy (`playwright.live.config.ts`).

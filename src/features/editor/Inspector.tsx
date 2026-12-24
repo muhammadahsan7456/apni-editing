@@ -6,7 +6,7 @@ import type {
 } from '../../types/project';
 import { useEditor, useProject } from '../../stores/editorStore';
 import { useSettings } from '../../stores/settingsStore';
-import { addCrossDissolve, clipDuration, defaultAdjustments, defaultAudioFx, defaultTransform, detachAudio, findClip, identityCurves, setSpeed, speedRamp, updateClip } from '../../engine/timeline';
+import { addCrossDissolve, clipDuration, defaultAdjustments, defaultAudioFx, defaultTransform, applyReverse, detachAudio, findClip, playForward, identityCurves, setSpeed, speedRamp, updateClip } from '../../engine/timeline';
 import { ease, keyframeAt, removeKeyframe, setKeyframe, valueAt } from '../../engine/animation';
 import { Slider } from '../../components/ui/Slider';
 import { Tabs } from '../../components/ui/Tabs';
@@ -17,6 +17,7 @@ import { CurveEditor } from './CurveEditor';
 import { ColorWheel } from './ColorWheel';
 import { importFontFile, importLutFile } from '../media/importMedia';
 import { toast } from '../../components/ui/toastStore';
+import { MAX_REVERSE_SECONDS, reverseClip, type ProcessProgress } from '../../services/process';
 
 /** Live edits (slider drags) update without undo steps; releasing creates ONE undo step. */
 export function Inspector() {
@@ -109,6 +110,7 @@ function VisualEdit({ clip }: { clip: VisualClip }) {
             <input type="checkbox" checked={clip.preservePitch !== false} onChange={(e) => apply((p) => updateClip<VideoClip>(p, clip.id, { preservePitch: e.target.checked }))} />
           </label>
           <SpeedRampTool clip={clip} />
+          <ReverseTool clip={clip} />
         </Section>
       )}
       {clip.type === 'image' && (
@@ -492,6 +494,49 @@ function TransitionProps({ clip }: { clip: VisualClip | TextClip }) {
         }}><Layers size={14} /> Cross dissolve with previous clip</button>
       )}
     </Section>
+  );
+}
+
+const PHASE_LABEL: Record<ProcessProgress['phase'], string> = { preparing: 'Preparing', audio: 'Reversing audio', video: 'Reversing video', finalizing: 'Finishing', saving: 'Saving copy' };
+
+/** Reverse playback: makes a real reversed copy of the clip's range on this device (preview and export use it). */
+function ReverseTool({ clip }: { clip: VideoClip }) {
+  const [job, setJob] = useState<{ p: ProcessProgress; cancel: () => void } | null>(null);
+  const project = useProject();
+  const tooLong = clip.out - clip.in > MAX_REVERSE_SECONDS + 0.01;
+  const run = () => {
+    if (!project) return;
+    const clipId = clip.id;
+    const h = reverseClip(project, clip, (p) => setJob((j) => (j ? { ...j, p } : j)));
+    setJob({ p: { phase: 'preparing', value: 0 }, cancel: h.cancel });
+    h.promise.then((asset) => {
+      const st = useEditor.getState();
+      if (!st.history?.present.tracks.some((t) => t.clips.some((c) => c.id === clipId))) { toast.info('The clip was removed while it was being reversed.'); return; }
+      st.apply((p) => applyReverse(p, clipId, asset));
+      toast.success('Clip reversed. It now plays backwards in the preview and in the export.');
+    }).catch((e) => {
+      if (e instanceof DOMException && e.name === 'AbortError') toast.info('Reverse canceled. The clip is unchanged.');
+      else toast.error(e instanceof Error ? e.message : 'Could not reverse this clip.');
+    }).finally(() => setJob(null));
+  };
+  if (job) return (
+    <div className="space-y-2 rounded-md border border-ink-700 p-2" role="status" aria-label="Reverse progress">
+      <div className="flex justify-between text-xs text-ink-300"><span>{PHASE_LABEL[job.p.phase]}…</span><span>{Math.round(job.p.value * 100)}%</span></div>
+      <div className="h-1.5 overflow-hidden rounded bg-ink-800"><div className="h-full bg-ember-500 transition-[width]" style={{ width: `${Math.round(job.p.value * 100)}%` }} /></div>
+      <button className="btn-secondary w-full" onClick={job.cancel}>Cancel reverse</button>
+    </div>
+  );
+  if (clip.reversed) return (
+    <div className="space-y-1.5">
+      <p className="rounded-lg bg-ember-500/10 px-2 py-1.5 text-[11px] text-ember-300">Playing in reverse (a reversed copy made on this device).</p>
+      <button className="btn-secondary w-full" onClick={() => useEditor.getState().apply((p) => playForward(p, clip.id))}>Play forward</button>
+    </div>
+  );
+  return (
+    <div className="space-y-1">
+      <button className="btn-secondary w-full" disabled={tooLong} onClick={run}>Reverse clip</button>
+      <p className="text-[10px] text-ink-500">{tooLong ? `Reverse works on up to ${MAX_REVERSE_SECONDS / 60} minutes. Split or trim the clip first.` : 'Makes a reversed copy of this clip (video and sound) on your device. Takes a little while for long clips.'}</p>
+    </div>
   );
 }
 

@@ -2,7 +2,12 @@
 
 (Same as docs/CHANGELOG.md.)
 
-## Unreleased — Master Development Mission
+## Unreleased — Remaining Features Mission (spec: docs/REMAINING_FEATURES_MISSION.md)
+### Feature 1 — reverse playback
+- **Reverse clip** (Edit → Speed): makes a real reversed copy of the clip's range on the device with WebCodecs (video frames last-to-first, sound reversed), shown with progress and a **Cancel** button. The clip switches to the copy, so the preview, frame-accurate seeking, trimming, speed, effects and the export all play backwards. **Play forward** goes back to the original file and keeps any trim made since; undo works as usual. Reversing the same range again reuses the stored copy. Limit: 3 minutes of source per clip; copies are at most 1920 px on the long side.
+- Backups (.apni) keep the link between a reversed copy and its original; removing the original file from the library only removes the Play forward link.
+
+## Earlier — Master Development Mission
 ### Phase 1 — stability, security, deployment (merged 8c2749a, live)
 - Vercel: hashed `/assets/*` cached for a year (`immutable`), HTML revalidated on every visit; headers `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, CSP header (same policy as the page + `frame-ancestors 'none'`), `Permissions-Policy`, `Cross-Origin-Opener-Policy`. HSTS comes from Vercel.
 - Save failures (e.g. storage full) keep the edit on screen, show **Retry save**, and the browser warns before leaving with unsaved changes.

@@ -3,7 +3,7 @@
 Honest list of what Apni Editing does not do (yet), and why. Updated as the mission progresses.
 
 ## Playback and speed
-- **Reverse playback is not available.** The preview uses the browser's own video element, which cannot play backwards, and the exporter decodes forward. A correct reverse needs a reversed copy of the clip (decode every frame and re-encode in reverse order). That is planned as an explicit "Create reversed copy" action with a length limit, because it needs a lot of memory and time on ordinary laptops.
+- **Reverse** makes a reversed copy of the clip's range on the device (Edit → Speed → Reverse clip). It works on up to 3 minutes of source per clip (split longer clips first). The copy is limited to 1920 px on its long side (4K sources are reversed at 1080p) and uses the source's average frame rate (12–60 fps). It adds a new file to browser storage (roughly 1 MB per second of 1080p); reversing the same range again reuses it. Sound is reversed too; it is resampled to 48 kHz stereo.
 - **Speed ramps are stepped**, not continuous: a ramp is 3–10 segments, each with its own constant speed. With 6–10 steps the change looks smooth for most footage.
 - Speed is limited to 0.25×–4×.
 

@@ -356,9 +356,38 @@ export function removeAsset(p: Project, assetId: string): Project {
       clips: t.clips
         .filter((c) => c.type === 'text' || c.assetId !== assetId)
         // clips that used this file as a LUT lose the LUT, not the clip
-        .map((c) => ((c.type === 'video' || c.type === 'image') && c.adjustments.lutAssetId === assetId ? { ...c, adjustments: { ...c.adjustments, lutAssetId: null } } : c)),
+        .map((c) => ((c.type === 'video' || c.type === 'image') && c.adjustments.lutAssetId === assetId ? { ...c, adjustments: { ...c.adjustments, lutAssetId: null } } : c))
+        // a reversed clip whose original file was removed can no longer play forward
+        .map((c) => (c.type === 'video' && c.reversed?.assetId === assetId ? { ...c, reversed: null } : c)),
     })),
   });
+}
+
+/**
+ * Switch a video clip to its reversed copy (`asset`, made from the clip's whole in..out range).
+ * Timeline position, duration, speed, effects and keyframes stay; the original range is kept
+ * so the clip can play forward again.
+ */
+export function applyReverse(p: Project, clipId: string, asset: MediaAsset): Project {
+  const c = findClip(p, clipId)?.clip;
+  if (!c || c.type !== 'video') return p;
+  const withAsset = p.assets.some((a) => a.id === asset.id) ? p : { ...p, assets: [...p.assets, asset] };
+  return updateClip<VideoClip>(withAsset, clipId, {
+    assetId: asset.id, in: 0, out: Math.min(asset.duration, c.out - c.in),
+    reversed: { assetId: c.assetId, in: c.in, out: c.out },
+  });
+}
+
+/** Play a reversed clip forward again: back to the original file, keeping any trim made since. */
+export function playForward(p: Project, clipId: string): Project {
+  const c = findClip(p, clipId)?.clip;
+  if (!c || c.type !== 'video' || !c.reversed) return p;
+  const o = c.reversed;
+  const copyDur = p.assets.find((a) => a.id === c.assetId)?.duration || (o.out - o.in);
+  const k = (o.out - o.in) / Math.max(1e-6, copyDur);
+  // reversed-copy time r maps to original time o.out - r * k
+  const inN = Math.max(o.in, o.out - c.out * k), outN = Math.min(o.out, o.out - c.in * k);
+  return updateClip<VideoClip>(p, clipId, { assetId: o.assetId, in: inN, out: Math.max(inN + 0.05, outN), reversed: null });
 }
 
 /** Tracks whose sound is heard, honouring mute and solo (if any audio-bearing track is soloed, only soloed tracks play). */
@@ -698,3 +727,4 @@ export function normalizeGain(activeDb: number, peakDb: number, target = LOUDNES
   const peakRoom = Math.pow(10, (-1 - peakDb) / 20);
   return Math.round(Math.max(0.05, Math.min(2, want, peakRoom)) * 100) / 100;
 }
+

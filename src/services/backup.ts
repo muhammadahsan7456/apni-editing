@@ -61,13 +61,14 @@ export async function importBackup(file: Blob): Promise<Project> {
     await putMedia(nid, p.id, file.slice(off, off + m.size, m.type));
     off += m.size;
   }
-  p.assets = p.assets.filter((a) => idMap.has(a.id)).map((a) => ({ ...a, id: idMap.get(a.id)! }));
+  p.assets = p.assets.filter((a) => idMap.has(a.id)).map((a) => ({ ...a, id: idMap.get(a.id)!, ...(a.derived ? { derived: { ...a.derived, from: idMap.get(a.derived.from) ?? a.derived.from } } : {}) }));
   for (const t of p.tracks) {
     t.id = uid('trk');
     t.clips = t.clips.filter((c) => c.type === 'text' || idMap.has(c.assetId));
     for (const c of t.clips) {
       c.id = uid('clip');
       if (c.type !== 'text') c.assetId = idMap.get(c.assetId)!;
+      if (c.type === 'video' && c.reversed) c.reversed = idMap.has(c.reversed.assetId) ? { ...c.reversed, assetId: idMap.get(c.reversed.assetId)! } : null;
       if ((c.type === 'video' || c.type === 'image') && c.adjustments.lutAssetId) c.adjustments.lutAssetId = idMap.get(c.adjustments.lutAssetId) ?? null;
     }
   }
