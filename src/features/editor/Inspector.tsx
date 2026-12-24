@@ -6,7 +6,7 @@ import type {
 } from '../../types/project';
 import { useEditor, useProject } from '../../stores/editorStore';
 import { useSettings } from '../../stores/settingsStore';
-import { addCrossDissolve, clipDuration, defaultAdjustments, defaultAudioFx, defaultTransform, applyReverse, detachAudio, findClip, playForward, identityCurves, setSpeed, speedRamp, updateClip } from '../../engine/timeline';
+import { addCrossDissolve, clipDuration, defaultAdjustments, defaultAudioFx, defaultTransform, applyReverse, detachAudio, findClip, playForward, addBackgroundLayer, removeAsset, identityCurves, setSpeed, speedRamp, updateClip } from '../../engine/timeline';
 import { ease, keyframeAt, removeKeyframe, setKeyframe, valueAt } from '../../engine/animation';
 import { Slider } from '../../components/ui/Slider';
 import { Tabs } from '../../components/ui/Tabs';
@@ -18,6 +18,11 @@ import { ColorWheel } from './ColorWheel';
 import { importFontFile, importLutFile } from '../media/importMedia';
 import { toast } from '../../components/ui/toastStore';
 import { MAX_REVERSE_SECONDS, reverseClip, type ProcessProgress } from '../../services/process';
+import { MATTE_MODEL, MAX_MATTE_SECONDS, isVisionModelCached, removeBackground, visionSupported, type VisionProgress } from '../../services/vision';
+import { MATTE_QUALITY, type MatteQuality } from '../../engine/matte';
+import { putMedia } from '../../services/storage';
+import { uid } from '../../utils/id';
+import { Dialog } from '../../components/ui/Dialog';
 
 /** Live edits (slider drags) update without undo steps; releasing creates ONE undo step. */
 export function Inspector() {
@@ -139,9 +144,145 @@ function VisualEdit({ clip }: { clip: VisualClip }) {
           <Slider label="Bottom" value={clip.transform.crop.bottom} min={0} max={0.45} step={0.005} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => crop({ bottom: v })} onCommit={commit} />
         </>}
       </Section>
+      {clip.type === 'video' && <BackgroundProps clip={clip} />}
       <MaskProps clip={clip} />
       <ChromaProps clip={clip} />
     </>
+  );
+}
+
+const fmtEta = (s: number | null) => (s == null ? '' : s < 60 ? ` · about ${Math.max(1, Math.round(s))} s left` : ` · about ${Math.round(s / 60)} min left`);
+
+/** A solid-colour PNG (stored like any image) used as a replacement background. */
+async function colourAsset(projectId: string, color: string, w: number, h: number) {
+  const c = document.createElement('canvas');
+  c.width = Math.max(2, Math.round(w / 8)); c.height = Math.max(2, Math.round(h / 8));
+  const g = c.getContext('2d')!;
+  g.fillStyle = color; g.fillRect(0, 0, c.width, c.height);
+  const blob = await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Could not make the colour image.'))), 'image/png'));
+  const id = uid('asset');
+  await putMedia(id, projectId, blob);
+  return { id, name: `Colour ${color}`, kind: 'image' as const, mimeType: 'image/png', size: blob.size, duration: 0, width: c.width, height: c.height, hasAudio: false, thumbnail: c.toDataURL('image/png'), createdAt: Date.now() };
+}
+
+/** AI background removal (on-device MODNet) + replacement background. */
+function BackgroundProps({ clip }: { clip: VideoClip }) {
+  const project = useProject();
+  const apply = useEditor((s) => s.apply);
+  const { live, commit } = useLive();
+  const [quality, setQuality] = useState<MatteQuality>('fast');
+  const [job, setJob] = useState<{ p: VisionProgress; cancel: () => void } | null>(null);
+  const [consent, setConsent] = useState(false);
+  const [color, setColor] = useState('#1f6feb');
+  const [bgAsset, setBgAsset] = useState('');
+  const b = clip.bgRemoval ?? null;
+  const tooLong = clip.out - clip.in > MAX_MATTE_SECONDS + 0.01;
+  const support = visionSupported();
+  const stale = !!b && (Math.abs(b.in - clip.in) > 0.05 || Math.abs(b.out - clip.out) > 0.05) && (clip.in < b.in - 0.05 || clip.out > b.out + 0.05);
+  const choices = (project?.assets ?? []).filter((a) => (a.kind === 'image' || a.kind === 'video') && !a.derived && a.id !== clip.assetId);
+  const run = () => {
+    if (!project) return;
+    const clipId = clip.id;
+    const old = b?.matteAssetId;
+    const h = removeBackground(project, clip, quality, (p) => setJob((j) => (j ? { ...j, p } : j)));
+    setJob({ p: { stage: 'process', value: 0, eta: null }, cancel: h.cancel });
+    h.promise.then((asset) => {
+      const st = useEditor.getState();
+      if (!st.history?.present.tracks.some((t) => t.clips.some((c) => c.id === clipId))) { toast.info('The clip was removed while its background was being removed.'); return; }
+      st.apply((p) => {
+        let np = { ...p, assets: [...p.assets, asset] };
+        if (old) np = removeAsset(np, old);
+        const cur = findClip(np, clipId)?.clip as VideoClip | undefined;
+        return updateClip<VideoClip>(np, clipId, { bgRemoval: { enabled: true, matteAssetId: asset.id, in: cur?.in ?? clip.in, out: cur?.out ?? clip.out, shift: b?.shift ?? 0, softness: b?.softness ?? 0.3, invert: b?.invert ?? false, quality } });
+      });
+      toast.success('Background removed. Add a colour, image or video below to replace it.');
+    }).catch((e) => {
+      if (e instanceof DOMException && e.name === 'AbortError') toast.info('Background removal canceled. The clip is unchanged.');
+      else toast.error(e instanceof Error ? e.message : 'Could not remove the background.');
+    }).finally(() => setJob(null));
+  };
+  const start = async () => { if (await isVisionModelCached(MATTE_MODEL.id)) run(); else setConsent(true); };
+  const set = (patch: Partial<NonNullable<VideoClip['bgRemoval']>>, now = false) => {
+    if (!b) return;
+    const fn = (p: Project) => updateClip<VideoClip>(p, clip.id, { bgRemoval: { ...b, ...patch } });
+    if (now) apply(fn); else live(fn);
+  };
+  const addBg = async (kind: 'colour' | 'asset') => {
+    if (!project) return;
+    try {
+      const asset = kind === 'colour' ? await colourAsset(project.id, color, project.settings.width, project.settings.height) : project.assets.find((a) => a.id === bgAsset);
+      if (!asset) { toast.info('Choose an image or video from your media first.'); return; }
+      let ok = false;
+      apply((p) => { const r = addBackgroundLayer(p, clip.id, asset); ok = !!r.clipId; return r.project; });
+      if (ok) toast.success('Background added on a new track below the clip.'); else toast.error('Could not add the background.');
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'Could not add the background.'); }
+  };
+  return (
+    <Section title="Remove background (AI)" action={b ? <button className="text-[11px] text-ink-400 hover:text-white" onClick={() => apply((p) => removeAsset(p, b.matteAssetId))}>Remove</button> : undefined}>
+      {job ? (
+        <div className="space-y-2" role="status" aria-label="Background removal progress">
+          <div className="flex justify-between gap-2 text-xs text-ink-300">
+            <span>{job.p.stage === 'download' ? `Downloading AI model… ${Math.round(job.p.loadedMb ?? 0)} of ${Math.max(1, Math.round(job.p.totalMb ?? MATTE_MODEL.sizeMb))} MB` : job.p.stage === 'saving' ? 'Saving…' : `Finding the subject in each frame${fmtEta(job.p.eta)}`}</span>
+            <span>{Math.round(job.p.value * 100)}%</span>
+          </div>
+          <div className="h-1.5 overflow-hidden rounded bg-ink-800"><div className="h-full bg-ember-500 transition-[width]" style={{ width: `${Math.round(job.p.value * 100)}%` }} /></div>
+          <button className="btn-secondary w-full" onClick={job.cancel}>Cancel background removal</button>
+        </div>
+      ) : (
+        <>
+          {!b && <p className="text-[10px] text-ink-500">Finds the person in every frame on your device ({MATTE_MODEL.name}, best for people). Works on clips up to {MAX_MATTE_SECONDS / 60} minutes.</p>}
+          <div className="grid grid-cols-2 gap-1" role="group" aria-label="Background removal quality">
+            {(Object.keys(MATTE_QUALITY) as MatteQuality[]).map((q) => (
+              <button key={q} className={`chip ${quality === q ? 'chip-on' : ''}`} aria-pressed={quality === q} onClick={() => setQuality(q)}>{MATTE_QUALITY[q].label} ({MATTE_QUALITY[q].long}px, ≤{MATTE_QUALITY[q].maxFps} fps)</button>
+            ))}
+          </div>
+          <button className="btn-secondary w-full" disabled={tooLong || !support.ok} onClick={() => void start()}>{b ? 'Remove background again' : 'Remove background'}</button>
+          {tooLong && <p className="text-[10px] text-ink-500">Split or trim the clip to {MAX_MATTE_SECONDS / 60} minutes or less first.</p>}
+          {!support.ok && <p className="text-[10px] text-red-300">{support.reason}</p>}
+          {stale && <p className="rounded-lg bg-ember-500/10 px-2 py-1.5 text-[11px] text-ember-300">The clip was extended after the background was removed. Run it again to cover the new part.</p>}
+        </>
+      )}
+      {b && <>
+        <label className="flex items-center justify-between text-xs text-ink-300">Background removed
+          <input type="checkbox" aria-label="Background removal on" checked={b.enabled !== false} onChange={(e) => set({ enabled: e.target.checked }, true)} />
+        </label>
+        <Slider label="Edge (grow ↔ shrink)" value={b.shift ?? 0} min={-1} max={1} step={0.05} format={(v) => (v === 0 ? '0' : v > 0 ? `shrink ${Math.round(v * 100)}` : `grow ${Math.round(-v * 100)}`)} onChange={(v) => set({ shift: v })} onCommit={commit} />
+        <Slider label="Edge softness" value={b.softness ?? 0.3} min={0} max={1} step={0.05} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => set({ softness: v })} onCommit={commit} />
+        <label className="flex items-center justify-between text-xs text-ink-300">Invert (keep background, remove person)
+          <input type="checkbox" aria-label="Invert background removal" checked={!!b.invert} onChange={(e) => set({ invert: e.target.checked }, true)} />
+        </label>
+        <div className="space-y-1.5 rounded-lg border border-ink-800 p-2">
+          <p className="text-xs text-ink-300">Replace background</p>
+          <div className="flex items-center gap-2">
+            <input type="color" aria-label="Background colour" value={color} onChange={(e) => setColor(e.target.value)} className="h-8 w-10 rounded bg-transparent" />
+            <button className="btn-secondary flex-1" onClick={() => void addBg('colour')}>Add colour background</button>
+          </div>
+          <div className="flex items-center gap-2">
+            <select aria-label="Background image or video" className="field min-w-0 flex-1" value={bgAsset} onChange={(e) => setBgAsset(e.target.value)}>
+              <option value="">Image or video from media…</option>
+              {choices.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </select>
+            <button className="btn-secondary" disabled={!bgAsset} onClick={() => void addBg('asset')}>Add</button>
+          </div>
+          <p className="text-[10px] text-ink-500">Without a background the cut-out shows the project background colour; export as transparent WebM keeps it see-through.</p>
+        </div>
+      </>}
+      <Dialog open={consent} onClose={() => setConsent(false)} title="Download the background-removal model?">
+        <div className="space-y-3 text-sm text-ink-500 dark:text-ink-300">
+          <p>Background removal uses <strong>{MATTE_MODEL.name}</strong>, which runs entirely in your browser.</p>
+          <ul className="list-disc space-y-1 pl-5 text-xs">
+            <li>One-time download of about {MATTE_MODEL.sizeMb} MB from {MATTE_MODEL.source}, then stored in this browser.</li>
+            <li>Your video never leaves this device.</li>
+            <li>Free and open source: {MATTE_MODEL.licence}.</li>
+            <li>Uses the processor (WebAssembly): roughly 0.1–0.5 s per frame on a normal laptop, so a 10 s clip takes about 0.5–2 minutes.</li>
+          </ul>
+        </div>
+        <div className="mt-6 flex justify-end gap-2">
+          <button className="h-9 rounded-lg px-4 text-sm hover:bg-ink-100 dark:hover:bg-ink-800" onClick={() => setConsent(false)}>Not now</button>
+          <button className="btn-primary h-9 px-4 text-sm" onClick={() => { setConsent(false); run(); }}>Download & remove background</button>
+        </div>
+      </Dialog>
+    </Section>
   );
 }
 

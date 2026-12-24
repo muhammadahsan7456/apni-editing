@@ -154,8 +154,8 @@ Begin with the audit, then implement the six features sequentially. Keep testing
 
 | # | Feature | Status | Commit |
 |---|---|---|---|
-| 1 | Reverse playback | Done (unit 100, e2e 173/173, live checked) | feature/remaining-features commit "Remaining feature 1: reverse playback" |
-| 2 | AI background removal | In progress (code parked in the workspace, tests being fixed) | |
+| 1 | Reverse playback | Done (unit 100, e2e 173/173, live checked) | 20d2a01 |
+| 2 | AI background removal | Done (see QA_REPORT) | (this commit) |
 | 3 | Subject-tracking smart reframe | Waiting | |
 | 4 | Smart clip suggestions | Waiting | |
 | 5 | Speaker diarisation | Waiting | |

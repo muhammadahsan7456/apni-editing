@@ -358,7 +358,9 @@ export function removeAsset(p: Project, assetId: string): Project {
         // clips that used this file as a LUT lose the LUT, not the clip
         .map((c) => ((c.type === 'video' || c.type === 'image') && c.adjustments.lutAssetId === assetId ? { ...c, adjustments: { ...c.adjustments, lutAssetId: null } } : c))
         // a reversed clip whose original file was removed can no longer play forward
-        .map((c) => (c.type === 'video' && c.reversed?.assetId === assetId ? { ...c, reversed: null } : c)),
+        .map((c) => (c.type === 'video' && c.reversed?.assetId === assetId ? { ...c, reversed: null } : c))
+        // removing a matte file switches background removal off for its clip
+        .map((c) => (c.type === 'video' && c.bgRemoval?.matteAssetId === assetId ? { ...c, bgRemoval: null } : c)),
     })),
   });
 }
@@ -375,6 +377,8 @@ export function applyReverse(p: Project, clipId: string, asset: MediaAsset): Pro
   return updateClip<VideoClip>(withAsset, clipId, {
     assetId: asset.id, in: 0, out: Math.min(asset.duration, c.out - c.in),
     reversed: { assetId: c.assetId, in: c.in, out: c.out },
+    // a background-removal matte belongs to the forward picture
+    bgRemoval: null,
   });
 }
 
@@ -728,3 +732,30 @@ export function normalizeGain(activeDb: number, peakDb: number, target = LOUDNES
   return Math.round(Math.max(0.05, Math.min(2, want, peakRoom)) * 100) / 100;
 }
 
+/**
+ * Replacement background for a clip (after background removal): put `asset` (a colour, image or video)
+ * on a new video track right below the clip's track, at the same time and length, scaled to fill the frame.
+ * The asset must already be in `p.assets` or is added. Returns the new clip id (null when not possible).
+ */
+export function addBackgroundLayer(p: Project, clipId: string, asset: MediaAsset): { project: Project; clipId: string | null } {
+  const found = findClip(p, clipId);
+  if (!found || (asset.kind !== 'image' && asset.kind !== 'video')) return { project: p, clipId: null };
+  const { track, clip } = found;
+  const dur = clipDuration(clip);
+  const base = p.assets.some((a) => a.id === asset.id) ? p : { ...p, assets: [...p.assets, asset] };
+  const nt: Track = { ...createTrack('video', p.tracks.filter((t) => t.type === 'video').length + 1), name: 'Background' };
+  const idx = base.tracks.findIndex((t) => t.id === track.id);
+  const tracks = [...base.tracks.slice(0, idx + 1), nt, ...base.tracks.slice(idx + 1)];
+  // "cover": scale the contained picture up until it fills the project frame
+  const W = p.settings.width, H = p.settings.height;
+  const aw = asset.width || W, ah = asset.height || H;
+  const scale = Math.max(W / aw, H / ah) / Math.min(W / aw, H / ah);
+  const id = uid('clip');
+  const visual = { keyframes: {}, transitionIn: null, transitionOut: null };
+  const transform = { ...defaultTransform(), scale: Math.min(4, +scale.toFixed(4)) };
+  const newClip: Clip = asset.kind === 'image'
+    ? { id, start: clip.start, type: 'image', assetId: asset.id, duration: dur, adjustments: defaultAdjustments(), transform, ...visual }
+    : { id, start: clip.start, type: 'video', assetId: asset.id, in: 0, out: Math.min(asset.duration, dur), speed: 1, volume: 1, muted: true, fadeIn: 0, fadeOut: 0, preservePitch: true, adjustments: defaultAdjustments(), transform, ...visual };
+  nt.clips = [newClip];
+  return { project: touch({ ...base, tracks }), clipId: id };
+}

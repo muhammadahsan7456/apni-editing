@@ -9,6 +9,7 @@ import { audibleTrackIds, clipGainAt, duckFactor, isActiveAt, projectDuration, s
 import { fxChain } from '../utils/biquad';
 import { ColorProcessor } from './color';
 import { parseCube } from '../utils/lut';
+import { bgActive, matteTime } from './matte';
 
 type MediaEl = HTMLVideoElement | HTMLAudioElement;
 
@@ -18,6 +19,8 @@ export class PreviewEngine {
   private project: Project | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private players = new Map<string, ClipPlayer>();
+  /** Background-removal matte videos, one per clip (muted, synced to the clip). */
+  private mattes = new Map<string, { el: HTMLVideoElement; assetId: string }>();
   private urls = new Map<string, string>();
   private images = new Map<string, ImageBitmap | 'loading' | 'error'>();
   private lutState = new Map<string, 'loading' | 'ok' | 'error'>();
@@ -59,6 +62,9 @@ export class PreviewEngine {
       if (c.type === 'video' || c.type === 'audio') live.set(c.id, c.assetId);
     }
     for (const [id, pl] of [...this.players]) if (live.get(id) !== pl.assetId) this.disposePlayer(id);
+    const liveMattes = new Map<string, string>();
+    for (const tr of p.tracks) for (const c of tr.clips) if (c.type === 'video' && bgActive(c.bgRemoval)) liveMattes.set(c.id, c.bgRemoval.matteAssetId);
+    for (const [id, m] of [...this.mattes]) if (liveMattes.get(id) !== m.assetId) this.disposeMatte(id);
     await this.ensurePlayers(true);
     if (!this.playing) this.syncPaused();
     this.render();
@@ -85,7 +91,13 @@ export class PreviewEngine {
       if (a < t + PreviewEngine.AHEAD && b > t - 1) want.push(c);
     }
     for (const id of [...this.players.keys()]) if (!keep.has(id)) this.disposePlayer(id);
+    for (const id of [...this.mattes.keys()]) if (!keep.has(id)) this.disposeMatte(id);
     const jobs: Promise<void>[] = [];
+    for (const c of want) {
+      if (c.type !== 'video' || !bgActive(c.bgRemoval) || this.mattes.has(c.id) || this.pending.has(`${c.id}#m`)) continue;
+      this.pending.add(`${c.id}#m`);
+      jobs.push(this.createMatte(c).finally(() => this.pending.delete(`${c.id}#m`)));
+    }
     for (const c of want) {
       if (this.players.has(c.id) || this.pending.has(c.id)) continue;
       this.pending.add(c.id);
@@ -179,6 +191,26 @@ export class PreviewEngine {
     if (this.audioCtx) this.ensureAudioGraph(pl);
   }
 
+  private async createMatte(c: VideoClip) {
+    if (!bgActive(c.bgRemoval)) return;
+    const assetId = c.bgRemoval.matteAssetId;
+    const url = await this.urlFor(assetId);
+    if (!url || this.mattes.has(c.id)) return;
+    const el = document.createElement('video');
+    el.muted = true; el.preload = 'auto'; el.playsInline = true; el.crossOrigin = 'anonymous';
+    el.src = url;
+    el.addEventListener('seeked', () => { if (!this.playing) this.render(); });
+    el.addEventListener('loadeddata', () => { if (!this.playing) { this.syncPaused(); this.render(); } });
+    this.mattes.set(c.id, { el, assetId });
+  }
+
+  private disposeMatte(id: string) {
+    const m = this.mattes.get(id);
+    if (!m) return;
+    m.el.pause(); m.el.removeAttribute('src'); m.el.load();
+    this.mattes.delete(id);
+  }
+
   private ensureAudioGraph(p: ClipPlayer) {
     if (p.gain) return;
     if (!this.audioCtx) this.audioCtx = new AudioContext();
@@ -247,6 +279,7 @@ export class PreviewEngine {
     this.playing = false;
     cancelAnimationFrame(this.raf);
     for (const p of this.players.values()) p.el.pause();
+    for (const m of this.mattes.values()) m.el.pause();
     // land every element exactly on the paused frame; 'seeked' then redraws it
     this.syncPaused();
     this.render();
@@ -304,6 +337,18 @@ export class PreviewEngine {
         p.el.currentTime = want;
       }
       if (p.el.paused) p.el.play().catch(() => {});
+      const m = clip.type === 'video' && bgActive(clip.bgRemoval) ? this.mattes.get(clip.id) : undefined;
+      if (m && clip.type === 'video' && clip.bgRemoval) {
+        // follow the clip's own element (not the wall clock) so the cut-out stays on its frame
+        const mt = matteTime(clip.bgRemoval, p.el.currentTime);
+        if (m.el.playbackRate !== clip.speed) m.el.playbackRate = clip.speed;
+        if (force || m.el.paused || Math.abs(m.el.currentTime - mt) > 0.08) m.el.currentTime = mt;
+        if (m.el.paused) m.el.play().catch(() => {});
+      }
+    }
+    for (const [id, m] of this.mattes) {
+      const c = this.clipsWithTracks().find((x) => x.clip.id === id)?.clip;
+      if (!c || !isActiveAt(c, this.time)) { if (!m.el.paused) m.el.pause(); }
     }
   }
 
@@ -314,6 +359,12 @@ export class PreviewEngine {
       if (isActiveAt(clip, this.time) && clip.type === 'video') {
         const want = sourceTime(clip, this.time);
         if (Math.abs(p.el.currentTime - want) > 0.01) p.el.currentTime = want;
+        const m = bgActive(clip.bgRemoval) ? this.mattes.get(clip.id) : undefined;
+        if (m && clip.bgRemoval) {
+          if (!m.el.paused) m.el.pause();
+          const mt = matteTime(clip.bgRemoval, want);
+          if (Math.abs(m.el.currentTime - mt) > 0.01) m.el.currentTime = mt;
+        }
       }
     }
   }
@@ -331,6 +382,8 @@ export class PreviewEngine {
       if (clip.type !== 'video' || trackHidden || !isActiveAt(clip, this.time)) continue;
       const v = this.players.get(clip.id)?.el as HTMLVideoElement | undefined;
       if (v && (v.readyState < 2 || v.seeking) && this.hasDrawn) return;
+      const m = clip.type === 'video' && bgActive(clip.bgRemoval) ? this.mattes.get(clip.id)?.el : undefined;
+      if (m && (m.readyState < 2 || m.seeking) && this.hasDrawn && !this.playing) return;
     }
     this.hasDrawn = true;
     const source = (clip: Parameters<Parameters<typeof drawFrame>[5]>[0]) => {
@@ -341,7 +394,9 @@ export class PreviewEngine {
       const p = this.players.get(clip.id);
       const v = p?.el as HTMLVideoElement | undefined;
       if (!v || v.readyState < 2 || !v.videoWidth) return null;
-      return { image: v, width: v.videoWidth, height: v.videoHeight };
+      const m = clip.type === 'video' && bgActive(clip.bgRemoval) ? this.mattes.get(clip.id)?.el : undefined;
+      const matte = m && m.readyState >= 2 && m.videoWidth ? { image: m, width: m.videoWidth, height: m.videoHeight } : null;
+      return { image: v, width: v.videoWidth, height: v.videoHeight, matte };
     };
     drawFrame(ctx, W, H, project, this.time, source, { color: this.colorProcessor() });
     if (this.compare) {
@@ -369,6 +424,7 @@ export class PreviewEngine {
   destroy() {
     this.pause();
     for (const id of [...this.players.keys()]) this.disposePlayer(id);
+    for (const id of [...this.mattes.keys()]) this.disposeMatte(id);
     for (const u of this.urls.values()) URL.revokeObjectURL(u);
     this.urls.clear();
     for (const img of this.images.values()) if (typeof img !== 'string') img.close();

@@ -5,6 +5,11 @@
 - **Reverse clip** (Edit → Speed): makes a real reversed copy of the clip's range on the device with WebCodecs (video frames last-to-first, sound reversed), shown with progress and a **Cancel** button. The clip switches to the copy, so the preview, frame-accurate seeking, trimming, speed, effects and the export all play backwards. **Play forward** goes back to the original file and keeps any trim made since; undo works as usual. Reversing the same range again reuses the stored copy. Limit: 3 minutes of source per clip; copies are at most 1920 px on the long side.
 - Backups (.apni) keep the link between a reversed copy and its original; removing the original file from the library only removes the Play forward link.
 
+### Feature 2 — AI background removal
+- **Remove background (AI)** (Edit → Inspector, video clips): finds the person in every frame with the small MODNet model, running on your device (WASM). The model (~6.6 MB, Xenova/modnet q8) downloads once from huggingface.co after you agree, then is cached; up to 2 minutes of clip per run; no video is ever uploaded. Progress, ETA and **Cancel** are shown; the clip stays unchanged if cancelled.
+- Preview and export use the saved matte: the cut-out is transparent in the preview and in the exported file. **Transparent background** in Export gives a WebM (VP9 with alpha); MP4 cannot hold transparency, so MP4 shows the replacement background.
+- **Replace background** with a colour, an image or a video: adds a new track below the clip scaled to fill the frame. Edge softness, shift, invert and quality (Fast/Best) can be changed later; turn off / remove any time; undo works; survives reload; included in .apni backups.
+
 ## Earlier — Master Development Mission
 ### Phase 1 — stability, security, deployment (merged 8c2749a, live)
 - Vercel: hashed `/assets/*` cached for a year (`immutable`), HTML revalidated on every visit; headers `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, CSP header (same policy as the page + `frame-ancestors 'none'`), `Permissions-Policy`, `Cross-Origin-Opener-Policy`. HSTS comes from Vercel.

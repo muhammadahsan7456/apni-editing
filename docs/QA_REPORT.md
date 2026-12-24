@@ -1,5 +1,16 @@
 # QA Report — Remaining Features Mission
 
+## Feature 2 — AI background removal (2026-12-25)
+
+Environment as below. Model served from a local mirror in tests (the real download path was exercised in the app; live test checks the deployed bundle).
+
+| Check | Result |
+|---|---|
+| typecheck / lint / build | ✅ |
+| Unit (Vitest) | ✅ 100/100 |
+| v08-bgremoval (Chromium + Firefox) | ✅ 4/4: consent + one-time download, progress, cut-out preview pixels (backdrop transparent, face kept), transparent WebM export (ffprobe vp9; alpha low at backdrop, high on face), green background in preview and exported MP4, turn off, softness, reload, undo, cancel, remove |
+| Full regression E2E | ✅ 177/177 (desktop Chromium 78, Firefox + mobile Chromium 99) |
+
 ## Feature 1 — Reverse playback (2026-12-24)
 
 Environment: Linux arm64 sandbox; Playwright Chromium (desktop + Pixel 7 emulation) and Firefox; ffmpeg/ffprobe for output checks. **NOT TESTED:** Windows Chrome/Edge, macOS, Safari/iOS, real phones.

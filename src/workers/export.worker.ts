@@ -6,7 +6,7 @@
  */
 import {
   ALL_FORMATS, AudioSample, AudioSampleSink, AudioSampleSource, BlobSource, BufferTarget, CanvasSink,
-  CanvasSource, Input, Mp4OutputFormat, Output, QUALITY_HIGH, QUALITY_LOW, QUALITY_MEDIUM, QUALITY_VERY_HIGH, StreamTarget,
+  CanvasSource, Input, Mp4OutputFormat, WebMOutputFormat, Output, QUALITY_HIGH, QUALITY_LOW, QUALITY_MEDIUM, QUALITY_VERY_HIGH, StreamTarget,
   getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, type InputAudioTrack, type Quality, type StreamTargetChunk, type Target, type WrappedCanvas,
 } from 'mediabunny';
 import type { AudioClip, Project, VideoClip, VisualClip } from '../types/project';
@@ -16,6 +16,7 @@ import { FilterChain, fxChain } from '../utils/biquad';
 import { ColorProcessor } from '../engine/color';
 import { parseCube } from '../utils/lut';
 import { timeStretch } from '../utils/timestretch';
+import { bgActive, matteTime } from '../engine/matte';
 
 export type VideoCodecChoice = 'auto' | 'avc' | 'hevc' | 'vp9' | 'av1';
 export type AudioCodecChoice = 'auto' | 'aac' | 'opus';
@@ -37,6 +38,8 @@ export interface ExportRequest {
   audioBitrate?: number;
   /** When the output shape differs from the project: letterbox ('fit') or crop ('fill'). */
   reframe?: 'fit' | 'fill';
+  /** Transparent background: WebM + VP9 with alpha (needs VP9 encoding). */
+  transparent?: boolean;
 }
 
 const QUALITY: Record<QualityChoice, Quality> = { low: QUALITY_LOW, medium: QUALITY_MEDIUM, high: QUALITY_HIGH, 'very-high': QUALITY_VERY_HIGH };
@@ -109,8 +112,9 @@ async function runExport(req: ExportRequest) {
     return inp;
   };
 
-  const wantV = req.videoCodec && req.videoCodec !== 'auto' ? [req.videoCodec] : ['avc', 'vp9', 'av1', 'hevc'] as const;
+  const wantV = req.transparent ? ['vp9'] as const : req.videoCodec && req.videoCodec !== 'auto' ? [req.videoCodec] : ['avc', 'vp9', 'av1', 'hevc'] as const;
   const videoCodec = await getFirstEncodableVideoCodec([...wantV], { width: W, height: H });
+  if (!videoCodec && req.transparent) throw new Error(`This browser can't encode VP9 at ${W}x${H}, which transparent video needs. Turn off "Transparent background" or try a lower resolution.`);
   if (!videoCodec) {
     throw new Error(req.videoCodec && req.videoCodec !== 'auto'
       ? `This browser can't encode ${req.videoCodec.toUpperCase()} at ${W}x${H}. Choose "Auto" or a lower resolution.`
@@ -118,12 +122,12 @@ async function runExport(req: ExportRequest) {
   }
   const quality: Quality | number = req.bitrate && req.bitrate > 0 ? req.bitrate : QUALITY[req.quality] ?? QUALITY_HIGH;
 
-  const sink = await createTarget();
-  const output = new Output({ format: new Mp4OutputFormat({ fastStart: sink.kind === 'opfs' ? false : 'in-memory' }), target: sink.target });
+  const sink = await createTarget(req.transparent ? 'webm' : 'mp4');
+  const output = new Output({ format: req.transparent ? new WebMOutputFormat() : new Mp4OutputFormat({ fastStart: sink.kind === 'opfs' ? false : 'in-memory' }), target: sink.target });
   activeOutput = output;
 
   const canvas = new OffscreenCanvas(W, H);
-  const outCtx = canvas.getContext('2d', { alpha: false })!;
+  const outCtx = canvas.getContext('2d', { alpha: !!req.transparent })!;
   // Output shape differs from the project (e.g. 16:9 project exported as 9:16): render the project
   // frame on its own canvas, then fit (letterbox) or fill (centre crop) it into the output.
   const pw = project.settings.width, ph = project.settings.height;
@@ -131,9 +135,10 @@ async function runExport(req: ExportRequest) {
   const rs = sameShape ? 1 : req.reframe === 'fill' ? Math.max(W / pw, H / ph) : Math.min(W / pw, H / ph);
   const innerW = sameShape ? W : Math.max(2, Math.round(pw * rs)), innerH = sameShape ? H : Math.max(2, Math.round(ph * rs));
   const inner = sameShape ? null : new OffscreenCanvas(innerW, innerH);
-  const ctx = inner ? inner.getContext('2d', { alpha: false })! : outCtx;
+  const ctx = inner ? inner.getContext('2d', { alpha: !!req.transparent })! : outCtx;
   const videoSource = new CanvasSource(canvas, {
     codec: videoCodec,
+    alpha: req.transparent ? 'keep' : 'discard',
     bitrate: quality,
     keyFrameInterval: 2,
   });
@@ -155,7 +160,7 @@ async function runExport(req: ExportRequest) {
   let audioSource: AudioSampleSource | null = null;
   if (audible.length) {
     const wantA = req.audioCodec && req.audioCodec !== 'auto' ? [req.audioCodec] : ['aac', 'opus'] as const;
-    audioCodec = await getFirstEncodableAudioCodec([...wantA], { numberOfChannels: 2, sampleRate: SAMPLE_RATE });
+    audioCodec = await getFirstEncodableAudioCodec(req.transparent ? ['opus'] : [...wantA], { numberOfChannels: 2, sampleRate: SAMPLE_RATE });
     if (!audioCodec && req.audioCodec && req.audioCodec !== 'auto') throw new Error(`This browser can't encode ${req.audioCodec.toUpperCase()} audio. Choose "Auto".`);
     if (audioCodec) {
       audioSource = new AudioSampleSource({ codec: audioCodec as 'aac' | 'opus', bitrate: req.audioBitrate && req.audioBitrate > 0 ? req.audioBitrate : QUALITY_HIGH });
@@ -255,6 +260,22 @@ async function runExport(req: ExportRequest) {
     return it;
   };
 
+  // background-removal mattes: decoded next to their clip at the same source times
+  const matteIts = new Map<string, AsyncGenerator<WrappedCanvas | null, void, unknown>>();
+  const matteCur = new Map<string, FrameSource | null>();
+  const getMatteIterator = async (c: VideoClip) => {
+    let it = matteIts.get(c.id);
+    if (!it && bgActive(c.bgRemoval)) {
+      const bg = c.bgRemoval;
+      const track = await inputFor(bg.matteAssetId).getPrimaryVideoTrack();
+      if (!track) throw new Error('A background-removal matte is damaged. Remove the background again.');
+      const sink = new CanvasSink(track, { poolSize: 2 });
+      it = sink.canvasesAtTimestamps(frameTimes(c).map((t) => matteTime(bg, t)));
+      matteIts.set(c.id, it);
+    }
+    return it ?? null;
+  };
+
   const frameDur = 1 / fps;
   for (let i = 0; i < totalFrames; i++) {
     checkCancel();
@@ -267,14 +288,21 @@ async function runExport(req: ExportRequest) {
       const r = await it.next();
       const wc = r.done ? null : r.value;
       if (wc) current.set(c.id, { image: wc.canvas, width: wc.canvas.width, height: wc.canvas.height });
+      const mit = await getMatteIterator(c);
+      if (mit) {
+        const mr = await mit.next();
+        const mc = mr.done ? null : mr.value;
+        if (mc) matteCur.set(c.id, { image: mc.canvas, width: mc.canvas.width, height: mc.canvas.height });
+      }
     }
     drawFrame(ctx, innerW, innerH, project, t, (c) => {
       if (c.type === 'image') { const b = bitmaps.get(c.assetId); return b ? { image: b, width: b.width, height: b.height } : null; }
-      return current.get(c.id) ?? null;
-    }, { color: gpu });
+      const f = current.get(c.id) ?? null;
+      return f ? { ...f, matte: matteCur.get(c.id) ?? null } : null;
+    }, { color: gpu, transparent: req.transparent });
     if (inner) {
-      outCtx.fillStyle = project.settings.background || '#000';
-      outCtx.fillRect(0, 0, W, H);
+      if (req.transparent) outCtx.clearRect(0, 0, W, H);
+      else { outCtx.fillStyle = project.settings.background || '#000'; outCtx.fillRect(0, 0, W, H); }
       outCtx.drawImage(inner, Math.round((W - innerW) / 2), Math.round((H - innerH) / 2));
     }
     await videoSource.add(t, frameDur);
@@ -283,6 +311,9 @@ async function runExport(req: ExportRequest) {
         current.delete(c.id);
         await iterators.get(c.id)?.return(undefined);
         iterators.delete(c.id);
+        matteCur.delete(c.id);
+        await matteIts.get(c.id)?.return(undefined);
+        matteIts.delete(c.id);
       }
     }
     if (i % 5 === 0) post({ type: 'progress', phase: 'video', value: i / totalFrames });
@@ -302,14 +333,14 @@ async function runExport(req: ExportRequest) {
  * don't have to fit in memory. Falls back to an in-memory buffer where OPFS sync access
  * handles are unavailable.
  */
-async function createTarget(): Promise<{ kind: 'opfs' | 'memory'; target: Target; finish: () => Promise<Blob> }> {
+async function createTarget(ext: 'mp4' | 'webm'): Promise<{ kind: 'opfs' | 'memory'; target: Target; finish: () => Promise<Blob> }> {
   try {
     const root = await navigator.storage.getDirectory();
     // remove files from previous exports (their download URLs are no longer in use)
     for await (const [name] of (root as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
       if (name.startsWith(EXPORT_PREFIX)) await root.removeEntry(name).catch(() => {});
     }
-    const fh = await root.getFileHandle(`${EXPORT_PREFIX}${Date.now()}.mp4`, { create: true });
+    const fh = await root.getFileHandle(`${EXPORT_PREFIX}${Date.now()}.${ext}`, { create: true });
     const access = await (fh as unknown as { createSyncAccessHandle(): Promise<{ write(d: BufferSource, o: { at: number }): number; flush(): void; close(): void }> }).createSyncAccessHandle();
     let closed = false;
     const close = () => { if (!closed) { closed = true; access.flush(); access.close(); } };
@@ -321,11 +352,11 @@ async function createTarget(): Promise<{ kind: 'opfs' | 'memory'; target: Target
     return {
       kind: 'opfs',
       target: new StreamTarget(writable, { chunked: true, chunkSize: 8 * 1024 * 1024 }),
-      finish: async () => { close(); return fh.getFile(); },
+      finish: async () => { close(); const f = await fh.getFile(); return new Blob([f], { type: `video/${ext}` }); },
     };
   } catch {
     const target = new BufferTarget();
-    return { kind: 'memory', target, finish: async () => new Blob([target.buffer!], { type: 'video/mp4' }) };
+    return { kind: 'memory', target, finish: async () => new Blob([target.buffer!], { type: `video/${ext}` }) };
   }
 }
 

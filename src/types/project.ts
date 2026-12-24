@@ -22,7 +22,7 @@ export interface MediaAsset {
   /** For kind 'font': the family name text clips use. */
   fontFamily?: string;
   /** Made on this device from another asset (e.g. a reversed copy). */
-  derived?: { op: 'reverse'; from: string; in: number; out: number };
+  derived?: { op: 'reverse' | 'matte'; from: string; in: number; out: number };
   createdAt: number;
 }
 
@@ -128,6 +128,8 @@ export interface VideoClip extends ClipBase, VisualProps {
   transform: Transform;
   mask?: ClipMask | null;
   chroma?: ChromaKey | null;
+  /** AI background removal: a matte video made on this device (see engine/matte.ts). */
+  bgRemoval?: BackgroundRemoval | null;
   /** Set while the clip plays a reversed copy: the original asset and range, to play forward again. */
   reversed?: { assetId: string; in: number; out: number } | null;
 }
@@ -151,6 +153,22 @@ export interface ClipMask {
   /** Soft edge as a fraction of the smaller side (0..0.5). */
   feather: number;
   invert: boolean;
+}
+
+/** Background removal settings; the matte asset covers the clip's source range in..out. */
+export interface BackgroundRemoval {
+  enabled?: boolean;
+  matteAssetId: string;
+  /** source range the matte was made for */
+  in: number;
+  out: number;
+  /** -1..1: grow (−) or shrink (+) the kept subject */
+  shift?: number;
+  /** 0..1 edge softness */
+  softness?: number;
+  /** keep the background, remove the subject */
+  invert?: boolean;
+  quality?: 'fast' | 'best';
 }
 
 /** Chroma key (green screen). */

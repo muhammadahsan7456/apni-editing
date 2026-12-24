@@ -18,6 +18,7 @@ Tested in: Linux Chromium (desktop + Pixel 7 emulation) and Linux Firefox, local
 | Motion | Eases incl. bezier (smooth, snappy, overshoot) | ✅ | keyframe easing menu | unit v07-animation, v07-motion |
 | Motion | Speed 0.25–4× with pitch keep, speed ramp | ✅ (ramp is stepped) | Edit → Speed | v07-motion |
 | Motion | Reverse playback (real reversed copy: preview, seek, trim, speed, export, reversed sound; Play forward; cancel) | ✅ (up to 3 min per clip) | Edit → Speed → Reverse clip | unit reverse, v08-reverse (Chromium + Firefox) |
+| Motion | AI background removal (MODNet on device; cut-out in preview + export; transparent WebM; colour/image/video replacement; edge softness/shift/invert; cancel) | ✅ (up to 2 min per run; person-style subjects) | Inspector → Remove background (AI) | v08-bgremoval (Chromium + Firefox) |
 | Effects | Searchable effects stack with enable/disable/remove/reset; glow, grayscale, sepia, hue, blur, sharpen, vignette… | ✅ | Effects tool | v07-effects |
 | Effects | Transitions incl. blur; looks/filters; saved looks | ✅ | Animate tab, Filters, Color → Looks | v02-features, v05, v07-effects |
 | Colour | Temp, tint, exposure, highlights, shadows, whites, blacks, vibrance, RGB, HSL, wheels, curves, LUT, before/after | ✅ | Color tab, preview ◫ | v05, v07-color |

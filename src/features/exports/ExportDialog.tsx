@@ -25,6 +25,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [custom, setCustom] = useState<CustomRatio>({ w: 21, h: 9 });
   const [abr, setAbr] = useState<number>(192);
   const [fileName, setFileName] = useState('');
+  const [transparent, setTransparent] = useState(false);
   const [support, setSupport] = useState<EncoderSupport | null>(null);
   const [state, setState] = useState<State>({ kind: 'idle' });
   const cancelRef = useRef<(() => void) | null>(null);
@@ -45,7 +46,8 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const bitrate = Number(mbps) > 0 ? Math.min(200, Number(mbps)) * 1e6 : undefined;
   const dur = projectDuration(project);
   const size = presetSize(project, preset, outShape, custom);
-  const outName = safeFileName(fileName.trim().replace(/\.mp4$/i, '') || project.name, 'mp4');
+  const ext = transparent ? 'webm' : 'mp4';
+  const outName = safeFileName(fileName.trim().replace(/\.(mp4|webm)$/i, '') || project.name, ext);
   const shapes: { id: OutputShape; label: string; w: number; h: number }[] = [
     { id: 'project', label: 'Project', w: project.settings.width, h: project.settings.height },
     ...(['16:9', '9:16', '1:1', '4:5'] as const).map((id) => { const [w, h] = id.split(':').map(Number); return { id, label: id, w, h }; })
@@ -56,7 +58,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const run = async () => {
     const started = performance.now();
     setState({ kind: 'running', p: { phase: 'preparing', value: 0 }, started });
-    const job = startExport(project, { preset, fps: outFps, quality, bitrate, videoCodec: vCodec, audioCodec: aCodec, shape: outShape, reframe, custom, audioBitrate: abr * 1000 }, (p) => setState({ kind: 'running', p, started }));
+    const job = startExport(project, { preset, fps: outFps, quality, bitrate, videoCodec: vCodec, audioCodec: aCodec, shape: outShape, reframe, custom, audioBitrate: abr * 1000, transparent }, (p) => setState({ kind: 'running', p, started }));
     cancelRef.current = job.cancel;
     try {
       const r = await job.promise;
@@ -76,7 +78,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     <Dialog open={open} onClose={close} title="Export video" footer={compat.canExport && dur > 0 && state.kind === 'idle' ? (
       <div className="flex items-center gap-3">
         <p className="min-w-0 flex-1 truncate text-[11px] text-ink-500"><Film size={12} className="mr-1 inline" />MP4 · {size.width}×{size.height} · {outFps} fps · {formatTime(dur)}{bitrate ? ` · ${Number(mbps)} Mbps` : ''}</p>
-        <Button variant="primary" onClick={run}><Download size={16} /> Export MP4</Button>
+        <Button variant="primary" onClick={run}><Download size={16} /> Export {transparent ? 'WebM' : 'MP4'}</Button>
       </div>
     ) : undefined}>
       {!compat.canExport ? (
@@ -135,7 +137,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
           </div>
           <label className="block text-xs">
             <span className="section-title mb-2 block">File name</span>
-            <span className="flex items-center gap-2"><input aria-label="File name" className="field min-w-0 flex-1" placeholder={project.name} maxLength={80} value={fileName} onChange={(e) => setFileName(e.target.value)} /><span className="text-ink-500">.mp4</span></span>
+            <span className="flex items-center gap-2"><input aria-label="File name" className="field min-w-0 flex-1" placeholder={project.name} maxLength={80} value={fileName} onChange={(e) => setFileName(e.target.value)} /><span className="text-ink-500">.{ext}</span></span>
           </label>
           <div>
             <p className="section-title mb-2">Quality</p>
@@ -172,6 +174,10 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                 </select>
               </label>
             </div>
+            <label className="mt-3 flex items-start justify-between gap-3 text-xs text-ink-300">
+              <span>Transparent background (WebM, VP9 with alpha)<span className="block text-[10px] text-ink-500">Areas with no picture (e.g. after background removal) stay see-through. Audio is Opus. Plays in Chrome, Edge, Firefox and editors that read WebM alpha.</span></span>
+              <input type="checkbox" aria-label="Transparent background" checked={transparent} disabled={support ? !support.video.vp9 : false} onChange={(e) => setTransparent(e.target.checked)} />
+            </label>
           </details>
           <p className="text-[11px] leading-relaxed text-ink-500">Rendering happens on this device. Options your browser can't encode are disabled.</p>
         </div>
@@ -190,7 +196,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
           <p className="font-medium">Your video is ready</p>
           <p className="text-xs text-ink-400">{formatBytes(state.size)} · {state.codecs} · rendered in {state.secs.toFixed(1)}s</p>
           <video src={state.url} controls className="mx-auto max-h-56 rounded-lg bg-black" />
-          <a href={state.url} download={outName} className="btn-primary h-10 w-full text-sm"><Download size={16} /> Download MP4</a>
+          <a href={state.url} download={outName} className="btn-primary h-10 w-full text-sm"><Download size={16} /> Download {transparent ? 'WebM' : 'MP4'}</a>
           <button className="text-xs text-ink-400 hover:text-white" onClick={reset}>Export again</button>
         </div>
       ) : (

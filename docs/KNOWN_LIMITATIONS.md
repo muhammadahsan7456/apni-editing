@@ -4,6 +4,7 @@ Honest list of what Apni Editing does not do (yet), and why. Updated as the miss
 
 ## Playback and speed
 - **Reverse** makes a reversed copy of the clip's range on the device (Edit → Speed → Reverse clip). It works on up to 3 minutes of source per clip (split longer clips first). The copy is limited to 1920 px on its long side (4K sources are reversed at 1080p) and uses the source's average frame rate (12–60 fps). It adds a new file to browser storage (roughly 1 MB per second of 1080p); reversing the same range again reuses it. Sound is reversed too; it is resampled to 48 kHz stereo.
+- **Background removal** uses the MODNet model (~6.6 MB, downloaded once from huggingface.co, then cached). It is trained for people/portraits and can be rough on hair, motion blur or non-person subjects. It processes up to 2 minutes of a clip per run, at reduced matte resolution (Fast 320 px / Best 512 px long side, up to 15/30 fps; the matte is smoothed to the clip). Transparent output is WebM (VP9 alpha) only: MP4 cannot hold transparency, and some players show WebM alpha as black. It runs on the CPU (WASM), so it is slow on long clips (expect a minute or more for a few seconds of video on a slow machine).
 - **Speed ramps are stepped**, not continuous: a ramp is 3–10 segments, each with its own constant speed. With 6–10 steps the change looks smooth for most footage.
 - Speed is limited to 0.25×–4×.
 

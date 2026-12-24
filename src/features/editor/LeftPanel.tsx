@@ -77,7 +77,7 @@ function MediaTab({ kind }: { kind: 'video' | 'audio' }) {
   const [toDelete, setToDelete] = useState<MediaAsset | null>(null);
   const [drag, setDrag] = useState(false);
   if (!project) return null;
-  const assets = project.assets.filter((a) => (kind === 'video' ? a.kind === 'video' || a.kind === 'image' : a.kind === 'audio'));
+  const assets = project.assets.filter((a) => a.derived?.op !== 'matte').filter((a) => (kind === 'video' ? a.kind === 'video' || a.kind === 'image' : a.kind === 'audio'));
   const used = new Set(project.tracks.flatMap((t) => t.clips.map((c) => (c.type === 'text' ? '' : c.assetId))));
 
   return (

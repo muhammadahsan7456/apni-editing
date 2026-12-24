@@ -10,6 +10,7 @@ import { needsGrading, type ColorProcessor } from './color';
 import { wordTimings } from './subtitles';
 import { drawMasked, maskActive } from './mask';
 import { chromaActive } from './chroma';
+import { applyMatte, bgActive, matteAlpha } from './matte';
 
 export type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -17,6 +18,8 @@ export interface FrameSource {
   image: CanvasImageSource;
   width: number;
   height: number;
+  /** Decoded background-removal matte frame for this clip (grey picture, white = keep). */
+  matte?: { image: CanvasImageSource; width: number; height: number } | null;
 }
 
 export interface RenderOptions {
@@ -24,6 +27,8 @@ export interface RenderOptions {
   color?: ColorProcessor | null;
   /** Draw clips without any colour adjustments or effects (before/after compare in the preview). */
   original?: boolean;
+  /** Leave the frame transparent instead of filling the project background (transparent export). */
+  transparent?: boolean;
 }
 
 export const FILTER_PRESETS = ['none', 'mono', 'sepia', 'warm', 'cool', 'vivid', 'fade', 'noir', 'golden', 'teal-orange', 'vintage'] as const;
@@ -136,8 +141,13 @@ export function drawVisualClip(ctx: Ctx2D, W: number, H: number, clip: VisualCli
     }
     c.filter = 'none';
   };
-  if (!opts.original && maskActive(clip.mask)) { ctx.filter = 'none'; drawMasked(ctx, dw, dh, clip.mask, (c) => paint(c, 0, 0)); }
-  else paint(ctx, -dw / 2, -dh / 2);
+  const bg = !opts.original && clip.type === 'video' && bgActive(clip.bgRemoval) && src.matte ? clip.bgRemoval : null;
+  const alphaC = bg && src.matte ? matteAlpha(src.matte.image, src.matte.width, src.matte.height, bg) : null;
+  const shape = !opts.original && maskActive(clip.mask) ? clip.mask : null;
+  if (shape || alphaC) {
+    ctx.filter = 'none';
+    drawMasked(ctx, dw, dh, shape, (c) => paint(c, 0, 0), alphaC ? (c, w, h) => applyMatte(c, w, h, alphaC, crop) : undefined);
+  } else paint(ctx, -dw / 2, -dh / 2);
   ctx.restore();
 }
 
@@ -290,8 +300,8 @@ export function drawFrame(
   ctx.save();
   ctx.filter = 'none';
   ctx.globalAlpha = 1;
-  ctx.fillStyle = p.settings.background || '#000';
-  ctx.fillRect(0, 0, W, H);
+  if (opts.transparent) ctx.clearRect(0, 0, W, H);
+  else { ctx.fillStyle = p.settings.background || '#000'; ctx.fillRect(0, 0, W, H); }
   ctx.restore();
   const k = W / p.settings.width;
   for (const clip of activeVisualClips(p, t)) {

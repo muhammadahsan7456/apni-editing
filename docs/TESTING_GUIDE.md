@@ -29,5 +29,6 @@ What the suites check (examples): saved project JSON after each edit and undo; p
 7. Export → 1080p → Advanced: check that **AAC** is offered → Export MP4 → play the file in Windows Media Player / VLC. Check picture, sound and captions.
 8. Projects page → Back up (.apni) → delete the project → Restore the backup.
 9. Reverse: select a video clip → Edit → Speed → **Reverse clip**. Wait for the progress bar. Play the clip: picture and sound run backwards. Export and check the file plays backwards too. Then press **Play forward**.
+10. Background removal: select a video clip with a person → Inspector → **Remove background (AI)** → agree to the one-time download → wait for the progress. Add a colour background. Export MP4 (colour behind the person) and also Export → Advanced → **Transparent background** (WebM; open it in Chrome).
 
 Write down any step that fails (with a screenshot) and send it back.

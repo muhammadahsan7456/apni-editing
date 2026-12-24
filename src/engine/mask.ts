@@ -35,7 +35,7 @@ export function paintMask(ctx: Ctx2D, m: ClipMask, w: number, h: number) {
  * Draw `draw` (which paints the clip into a w×h box at 0,0) through the mask, then copy the result
  * into `out` at (-w/2, -h/2) in the current transform.
  */
-export function drawMasked(out: Ctx2D, w: number, h: number, m: ClipMask, draw: (ctx: Ctx2D) => void) {
+export function drawMasked(out: Ctx2D, w: number, h: number, m: ClipMask | null, draw: (ctx: Ctx2D) => void, before?: (ctx: Ctx2D, w: number, h: number) => void) {
   const W = Math.max(1, Math.ceil(w)), H = Math.max(1, Math.ceil(h));
   if (typeof OffscreenCanvas === 'undefined') { draw(out); return; }
   if (!scratch) scratch = new OffscreenCanvas(W, H);
@@ -52,10 +52,14 @@ export function drawMasked(out: Ctx2D, w: number, h: number, m: ClipMask, draw: 
   sc.clearRect(0, 0, W, H);
   draw(sc);
   sc.restore();
-  paintMask(mc, m, W, H);
-  sc.save();
-  sc.globalCompositeOperation = 'destination-in';
-  sc.drawImage(maskCanvas, 0, 0);
-  sc.restore();
+  // extra alpha (background-removal matte) first, then the shape mask
+  if (before) before(sc, W, H);
+  if (m) {
+    paintMask(mc, m, W, H);
+    sc.save();
+    sc.globalCompositeOperation = 'destination-in';
+    sc.drawImage(maskCanvas, 0, 0);
+    sc.restore();
+  }
   out.drawImage(scratch, 0, 0, W, H, -w / 2, -h / 2, w, h);
 }

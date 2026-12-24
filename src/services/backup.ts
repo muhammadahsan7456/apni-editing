@@ -68,6 +68,7 @@ export async function importBackup(file: Blob): Promise<Project> {
     for (const c of t.clips) {
       c.id = uid('clip');
       if (c.type !== 'text') c.assetId = idMap.get(c.assetId)!;
+      if (c.type === 'video' && c.bgRemoval) c.bgRemoval = idMap.has(c.bgRemoval.matteAssetId) ? { ...c.bgRemoval, matteAssetId: idMap.get(c.bgRemoval.matteAssetId)! } : null;
       if (c.type === 'video' && c.reversed) c.reversed = idMap.has(c.reversed.assetId) ? { ...c.reversed, assetId: idMap.get(c.reversed.assetId)! } : null;
       if ((c.type === 'video' || c.type === 'image') && c.adjustments.lutAssetId) c.adjustments.lutAssetId = idMap.get(c.adjustments.lutAssetId) ?? null;
     }
