@@ -73,12 +73,13 @@ export function presetSize(project: Project, preset: ExportPreset, shape: Output
 }
 
 export interface ExportProgress { phase: 'preparing' | 'audio' | 'video' | 'finalizing'; value: number }
-export interface ExportResult { blob: Blob; videoCodec: string; audioCodec: string | null; storage: 'opfs' | 'memory' }
+export interface ExportResult { blob: Blob; videoCodec: string; audioCodec: string | null; storage: 'opfs' | 'memory'; opfsName?: string }
 
 export function startExport(
   project: Project,
   opts: { preset: ExportPreset; fps: number; quality: QualityChoice; bitrate?: number; videoCodec?: VideoCodecChoice; audioCodec?: AudioCodecChoice; shape?: OutputShape; reframe?: Reframe; custom?: CustomRatio; audioBitrate?: number; transparent?: boolean },
   onProgress: (p: ExportProgress) => void,
+  keepFiles: string[] = [],
 ): { promise: Promise<ExportResult>; cancel: () => void } {
   const worker = new Worker(new URL('../workers/export.worker.ts', import.meta.url), { type: 'module' });
   let settled = false;
@@ -89,7 +90,7 @@ export function startExport(
     worker.onmessage = (e: MessageEvent<ExportMessage>) => {
       const m = e.data;
       if (m.type === 'progress') onProgress({ phase: m.phase, value: m.value });
-      else if (m.type === 'done') { finish(); resolve({ blob: m.file.type ? m.file : new Blob([m.file], { type: m.mimeType?.split(';')[0] || 'video/mp4' }), videoCodec: m.videoCodec, audioCodec: m.audioCodec, storage: m.storage }); }
+      else if (m.type === 'done') { finish(); resolve({ blob: m.file.type ? m.file : new Blob([m.file], { type: m.mimeType?.split(';')[0] || 'video/mp4' }), videoCodec: m.videoCodec, audioCodec: m.audioCodec, storage: m.storage, opfsName: m.opfsName }); }
       else if (m.type === 'error') { finish(); reject(new Error(m.message)); }
       else if (m.type === 'canceled') { finish(); reject(new DOMException('Export canceled', 'AbortError')); }
     };
@@ -111,7 +112,7 @@ export function startExport(
       const size = presetSize(project, opts.preset, opts.shape ?? 'project', opts.custom);
       const req: ExportRequest = {
         type: 'start', project, media, width: size.width, height: size.height, fps: opts.fps, quality: opts.quality,
-        bitrate: opts.bitrate, videoCodec: opts.videoCodec, audioCodec: opts.audioCodec, audioBitrate: opts.audioBitrate, reframe: opts.reframe ?? 'fit', transparent: opts.transparent,
+        bitrate: opts.bitrate, videoCodec: opts.videoCodec, audioCodec: opts.audioCodec, audioBitrate: opts.audioBitrate, reframe: opts.reframe ?? 'fit', transparent: opts.transparent, keepFiles,
       };
       worker.postMessage(req);
     })().catch((err) => { finish(); reject(err); });

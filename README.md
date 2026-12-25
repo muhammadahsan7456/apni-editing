@@ -68,7 +68,7 @@ npm run dev
 - Without WebGL2 (e.g. Firefox on some systems) colour grading runs on the CPU, so preview can be slower.
 - Auto subtitles need internet once for the model download; accuracy depends on audio quality, and Urdu accuracy of Whisper Base is limited. There is no automatic language detection (choose the language).
 - Pitch-preserving speed works for clips up to 10 minutes; longer clips change pitch.
-- Effect order is fixed. Export queue, accounts and cloud sync are not implemented. Full list: docs/KNOWN_LIMITATIONS.md.
+- Effect order is fixed. Accounts and cloud sync are not implemented; the export queue runs one job at a time and cannot survive a page refresh. Full list: docs/KNOWN_LIMITATIONS.md.
 - Clearing browser data deletes local projects — use Projects → Back up.
 
 ## Documentation

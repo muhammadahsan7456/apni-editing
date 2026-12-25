@@ -1,5 +1,18 @@
 # QA Report — Remaining Features Mission
 
+## Feature 6 — Export queue (2026-12-25)
+
+| Check | Result |
+|---|---|
+| typecheck / lint / build | ✅ |
+| Unit (Vitest) | ✅ 123/123 (adds tests/unit/exportQueue.test.ts: one job at a time in order, duplicate refused, cancel waiting/running + retry, low storage fails the job safely, jobs active at reload come back as interrupted/failed, ETA only when not a guess) |
+| v08-queue (Chromium + Firefox) | ✅ 4/4 each: two queued exports (24 and 30 fps) run one after another, never two Processing, duplicate refused, both finished files valid (ffprobe: 1280 wide, right fps, duration) ; cancel waiting + running, retry to completion, remove; refresh mid-export → Failed (Interrupted) → Retry completes; plain Export still works |
+| Full regression E2E | ✅ 199/199 (desktop Chromium 89, Firefox 99, mobile Chromium 11) |
+
+Bugs found and fixed on the way: finishing a second export deleted the first export's temporary file (earlier download became invalid) — the worker now keeps files the queue still offers; the dialog re-opened on an old result — it now starts fresh after a finished job; the two-button footer overflowed a 320 px phone — wraps now.
+
+Not tested: Windows Chrome/Edge, Safari, phones, really long exports, truly full disks (storage check unit-tested with a simulated error).
+
 ## Feature 5 — Speaker diarisation (2026-12-25)
 
 | Check | Result |

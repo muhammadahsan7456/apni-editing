@@ -32,7 +32,7 @@ Honest list of what Apni Editing does not do (yet), and why. Updated as the miss
 - Chroma key works best on evenly lit green or blue screens; it is not AI background removal.
 
 ## Export
-- No export queue: one export runs at a time (it uses the browser's whole video encoder). Start the next one when the first finishes.
+- **Export queue** runs jobs strictly one after another (the browser has one video encoder budget). A refresh or closed tab stops the running export; after reload it shows as Failed (Interrupted) with Retry, because a browser cannot keep rendering after its page is gone. Finished files are only available while the page stays open (they are not kept across a reload). Retry after a reload renders the project as it is saved now. The storage check is an estimate; the browser can still run out of space later and then the job fails with an error. Finished files stay in the browser's private storage until you Remove them (leftovers older than 10 minutes are cleaned up at the next export).
 - 4K and 1440p depend on the browser and graphics hardware; sizes the browser cannot encode are shown disabled.
 
 ## Performance

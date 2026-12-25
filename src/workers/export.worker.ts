@@ -40,6 +40,8 @@ export interface ExportRequest {
   reframe?: 'fit' | 'fill';
   /** Transparent background: WebM + VP9 with alpha (needs VP9 encoding). */
   transparent?: boolean;
+  /** finished export files (OPFS names) that must not be deleted */
+  keepFiles?: string[];
 }
 
 const QUALITY: Record<QualityChoice, Quality> = { low: QUALITY_LOW, medium: QUALITY_MEDIUM, high: QUALITY_HIGH, 'very-high': QUALITY_VERY_HIGH };
@@ -48,7 +50,7 @@ const MAX_STRETCH_SECONDS = 600;
 
 export type ExportMessage =
   | { type: 'progress'; phase: 'audio' | 'video' | 'finalizing'; value: number }
-  | { type: 'done'; file: Blob; storage: 'opfs' | 'memory'; mimeType: string; videoCodec: string; audioCodec: string | null }
+  | { type: 'done'; file: Blob; opfsName?: string; storage: 'opfs' | 'memory'; mimeType: string; videoCodec: string; audioCodec: string | null }
   | { type: 'error'; message: string }
   | { type: 'canceled' };
 
@@ -122,7 +124,7 @@ async function runExport(req: ExportRequest) {
   }
   const quality: Quality | number = req.bitrate && req.bitrate > 0 ? req.bitrate : QUALITY[req.quality] ?? QUALITY_HIGH;
 
-  const sink = await createTarget(req.transparent ? 'webm' : 'mp4');
+  const sink = await createTarget(req.transparent ? 'webm' : 'mp4', req.keepFiles ?? []);
   const output = new Output({ format: req.transparent ? new WebMOutputFormat() : new Mp4OutputFormat({ fastStart: sink.kind === 'opfs' ? false : 'in-memory' }), target: sink.target });
   activeOutput = output;
 
@@ -325,7 +327,7 @@ async function runExport(req: ExportRequest) {
   await output.finalize();
   for (const inp of inputs.values()) inp.dispose?.();
   const file = await sink.finish();
-  post({ type: 'done', file, storage: sink.kind, mimeType: await output.getMimeType(), videoCodec, audioCodec });
+  post({ type: 'done', file, opfsName: sink.name, storage: sink.kind, mimeType: await output.getMimeType(), videoCodec, audioCodec });
 }
 
 /**
@@ -333,14 +335,17 @@ async function runExport(req: ExportRequest) {
  * don't have to fit in memory. Falls back to an in-memory buffer where OPFS sync access
  * handles are unavailable.
  */
-async function createTarget(ext: 'mp4' | 'webm'): Promise<{ kind: 'opfs' | 'memory'; target: Target; finish: () => Promise<Blob> }> {
+async function createTarget(ext: 'mp4' | 'webm', keep: string[]): Promise<{ kind: 'opfs' | 'memory'; name?: string; target: Target; finish: () => Promise<Blob> }> {
   try {
     const root = await navigator.storage.getDirectory();
-    // remove files from previous exports (their download URLs are no longer in use)
+    // Remove leftovers of old exports, but never a finished file the export queue still offers for download,
+    // and never a very recent file (another tab may be writing it).
     for await (const [name] of (root as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
-      if (name.startsWith(EXPORT_PREFIX)) await root.removeEntry(name).catch(() => {});
+      const ts = Number(name.slice(EXPORT_PREFIX.length).split('.')[0]);
+      if (name.startsWith(EXPORT_PREFIX) && !keep.includes(name) && !(Date.now() - ts < 10 * 60_000)) await root.removeEntry(name).catch(() => {});
     }
-    const fh = await root.getFileHandle(`${EXPORT_PREFIX}${Date.now()}.${ext}`, { create: true });
+    const name = `${EXPORT_PREFIX}${Date.now()}.${ext}`;
+    const fh = await root.getFileHandle(name, { create: true });
     const access = await (fh as unknown as { createSyncAccessHandle(): Promise<{ write(d: BufferSource, o: { at: number }): number; flush(): void; close(): void }> }).createSyncAccessHandle();
     let closed = false;
     const close = () => { if (!closed) { closed = true; access.flush(); access.close(); } };
@@ -351,6 +356,7 @@ async function createTarget(ext: 'mp4' | 'webm'): Promise<{ kind: 'opfs' | 'memo
     });
     return {
       kind: 'opfs',
+      name,
       target: new StreamTarget(writable, { chunked: true, chunkSize: 8 * 1024 * 1024 }),
       finish: async () => { close(); const f = await fh.getFile(); return new Blob([f], { type: `video/${ext}` }); },
     };

@@ -34,5 +34,6 @@ What the suites check (examples): saved project JSON after each edit and undo; p
 11. Smart reframe: select a video clip with a moving person or object → Inspector → **Smart reframe** → choose 9:16 → **Track subject and reframe**. Play it: the frame follows the subject. Try Zoom and Move frame, then Export and check the file frames the subject the same way. Also try 1:1 and 4:5.
 
 13. Speakers: Subtitles tool → import or generate subtitles for a clip with two different voices → **Detect speakers**. Check the labels follow who talks, rename Speaker 1, fix one subtitle by hand, Export .srt and open it. Export the video and check the names show.
+14. Export queue: Export → set 720p → **Add to queue**, then change to 1080p, a new file name → **Add to queue** → open the **Queue** tab. Check one is Processing and the other Waiting, progress moves, both end Completed and both Download buttons give playable files. Add a third, Cancel it while waiting; start another and Cancel while Processing, then Retry. Start an export and refresh the page: it must show Failed (Interrupted) with Retry, and your project must be unchanged.
 
 Write down any step that fails (with a screenshot) and send it back.

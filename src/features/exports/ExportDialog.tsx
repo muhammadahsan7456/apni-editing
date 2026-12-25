@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
-import { Download, Loader2, CheckCircle2, AlertTriangle, Film } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Download, Loader2, CheckCircle2, AlertTriangle, Film, ListPlus, X, RotateCcw, Trash2, Clock } from 'lucide-react';
 import { Dialog } from '../../components/ui/Dialog';
 import { Button } from '../../components/ui/Button';
 import { useProject } from '../../stores/editorStore';
 import { useSettings } from '../../stores/settingsStore';
-import { AUDIO_BITRATES, AUDIO_CODECS, EXPORT_PRESETS, clampRatio, type CustomRatio, FPS_CHOICES, VIDEO_CODECS, presetSize, probeEncoders, startExport, type OutputShape, type Reframe, type AudioCodecChoice, type EncoderSupport, type ExportPreset, type ExportProgress, type QualityChoice, type VideoCodecChoice } from '../../services/exporter';
+import { AUDIO_BITRATES, AUDIO_CODECS, EXPORT_PRESETS, clampRatio, type CustomRatio, FPS_CHOICES, VIDEO_CODECS, presetSize, probeEncoders, type OutputShape, type Reframe, type AudioCodecChoice, type EncoderSupport, type ExportPreset, type QualityChoice, type VideoCodecChoice } from '../../services/exporter';
+import { useExportQueue, jobEta, jobFile, type ExportJob } from '../../services/exportQueue';
+import { toast } from '../../components/ui/toastStore';
 import { checkCompatibility } from '../../services/compat';
 import { projectDuration } from '../../engine/timeline';
 import { formatBytes, formatTime, safeFileName } from '../../utils/format';
 
-type State = { kind: 'idle' } | { kind: 'running'; p: ExportProgress; started: number } | { kind: 'done'; url: string; size: number; codecs: string; secs: number } | { kind: 'error'; message: string };
 
 export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const project = useProject();
@@ -27,11 +28,17 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [fileName, setFileName] = useState('');
   const [transparent, setTransparent] = useState(false);
   const [support, setSupport] = useState<EncoderSupport | null>(null);
-  const [state, setState] = useState<State>({ kind: 'idle' });
-  const cancelRef = useRef<(() => void) | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [tab, setTab] = useState<'new' | 'queue'>('new');
+  const jobs = useExportQueue((s) => s.jobs);
+  const [now, setNow] = useState(() => Date.now());
+  const job = activeId ? jobs.find((j) => j.id === activeId) : undefined;
+  const waitingAhead = job?.status === 'waiting' ? jobs.filter((j) => (j.status === 'waiting' || j.status === 'processing') && j.createdAt < job.createdAt).length : 0;
+  const activeCount = jobs.filter((j) => j.status === 'waiting' || j.status === 'processing').length;
+  useEffect(() => { if (!activeCount) return; const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, [activeCount]);
+  const kind = !job || job.status === 'cancelled' ? 'idle' : job.status === 'waiting' ? 'waiting' : job.status === 'processing' ? 'running' : job.status === 'completed' ? 'done' : 'error';
   const compat = checkCompatibility();
 
-  useEffect(() => () => { if (state.kind === 'done') URL.revokeObjectURL(state.url); }, [state]);
   const pid = project?.id;
   const shape = project ? `${project.settings.width}x${project.settings.height}` : '';
   useEffect(() => {
@@ -55,37 +62,48 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     { id: 'custom', label: 'Custom', w: custom.w, h: custom.h },
   ];
 
-  const run = async () => {
-    const started = performance.now();
-    setState({ kind: 'running', p: { phase: 'preparing', value: 0 }, started });
-    const job = startExport(project, { preset, fps: outFps, quality, bitrate, videoCodec: vCodec, audioCodec: aCodec, shape: outShape, reframe, custom, audioBitrate: abr * 1000, transparent }, (p) => setState({ kind: 'running', p, started }));
-    cancelRef.current = job.cancel;
-    try {
-      const r = await job.promise;
-      setState({ kind: 'done', url: URL.createObjectURL(r.blob), size: r.blob.size, codecs: `${r.videoCodec.toUpperCase()}${r.audioCodec ? ` + ${r.audioCodec.toUpperCase()}` : ' (no audio)'}`, secs: (performance.now() - started) / 1000 });
-    } catch (e) {
-      if (e instanceof DOMException && e.name === 'AbortError') setState({ kind: 'idle' });
-      else setState({ kind: 'error', message: e instanceof Error ? e.message : 'Export failed.' });
-    } finally { cancelRef.current = null; }
+  const buildJob = () => {
+    const options = { preset, fps: outFps, quality, bitrate, videoCodec: vCodec, audioCodec: aCodec, shape: outShape, reframe, custom, audioBitrate: abr * 1000, transparent };
+    const summary = `${EXPORT_PRESETS[preset].label} · ${outFps} fps · ${outShape === 'project' ? `${project.settings.width}:${project.settings.height}`.replace(/^(\d+):(\d+)$/, '$1×$2') : outShape === 'custom' ? `${custom.w}:${custom.h}` : outShape}${transparent ? ' · transparent' : ''}`;
+    return useExportQueue.getState().enqueue(project, options, outName, summary);
   };
-
-  const reset = () => { if (state.kind === 'done') URL.revokeObjectURL(state.url); setState({ kind: 'idle' }); };
-  const close = () => { if (state.kind === 'running') return; reset(); onClose(); };
-  const phaseLabel = state.kind === 'running' ? { preparing: 'Preparing media…', audio: 'Mixing audio…', video: 'Rendering video…', finalizing: 'Finishing file…' }[state.p.phase] : '';
-  const pct = state.kind === 'running' ? (state.p.phase === 'video' ? 5 + state.p.value * 93 : state.p.phase === 'audio' ? state.p.value * 5 : state.p.phase === 'finalizing' ? 99 : 0) : 0;
+  const run = () => {
+    const r = buildJob();
+    if (r.ok) { setActiveId(r.id); setTab('new'); } else toast.error(r.reason);
+  };
+  const addToQueue = () => {
+    const r = buildJob();
+    if (r.ok) { toast.info('Added to the export queue'); setTab('queue'); } else toast.error(r.reason);
+  };
+  // a finished job stays in the Queue tab; reopening the dialog starts a fresh export
+  const close = () => { if (job && job.status !== 'waiting' && job.status !== 'processing') setActiveId(null); setTab('new'); onClose(); };
+  const eta = job ? jobEta(job, now) : null;
+  const phaseLabel = job?.phase ? { preparing: 'Preparing media…', audio: 'Mixing audio…', video: 'Rendering video…', finalizing: 'Finishing file…' }[job.phase] : 'Preparing media…';
+  const pct = job?.progress ?? 0;
+  const file = job && job.status === 'completed' ? jobFile(job.id) : null;
+  const jobExt = job?.fileName.split('.').pop() ?? ext;
 
   return (
-    <Dialog open={open} onClose={close} title="Export video" footer={compat.canExport && dur > 0 && state.kind === 'idle' ? (
-      <div className="flex items-center gap-3">
-        <p className="min-w-0 flex-1 truncate text-[11px] text-ink-500"><Film size={12} className="mr-1 inline" />MP4 · {size.width}×{size.height} · {outFps} fps · {formatTime(dur)}{bitrate ? ` · ${Number(mbps)} Mbps` : ''}</p>
-        <Button variant="primary" onClick={run}><Download size={16} /> Export {transparent ? 'WebM' : 'MP4'}</Button>
+    <Dialog open={open} onClose={close} title="Export video" footer={compat.canExport && dur > 0 && kind === 'idle' && tab === 'new' ? (
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="min-w-0 basis-full truncate text-[11px] text-ink-500 sm:flex-1 sm:basis-0"><Film size={12} className="mr-1 inline" />MP4 · {size.width}×{size.height} · {outFps} fps · {formatTime(dur)}{bitrate ? ` · ${Number(mbps)} Mbps` : ''}</p>
+        <Button className="min-w-0 flex-1 sm:flex-none" onClick={addToQueue}><ListPlus size={16} /> Add to queue</Button>
+        <Button variant="primary" className="min-w-0 flex-1 sm:flex-none" onClick={run}><Download size={16} /> Export {transparent ? 'WebM' : 'MP4'}</Button>
       </div>
     ) : undefined}>
+      {compat.canExport && dur > 0 && (
+        <div className="mb-4 flex gap-1 rounded-lg bg-ink-900 p-1 text-xs" role="tablist" aria-label="Export sections">
+          <button role="tab" aria-selected={tab === 'new'} onClick={() => setTab('new')} className={`flex-1 rounded-md px-3 py-1.5 ${tab === 'new' ? 'bg-ink-700 text-white' : 'text-ink-400'}`}>New export</button>
+          <button role="tab" aria-selected={tab === 'queue'} onClick={() => setTab('queue')} className={`flex-1 rounded-md px-3 py-1.5 ${tab === 'queue' ? 'bg-ink-700 text-white' : 'text-ink-400'}`}>Queue{jobs.length ? ` (${jobs.length})` : ''}</button>
+        </div>
+      )}
       {!compat.canExport ? (
         <p className="text-sm text-red-400">This browser can't export video (WebCodecs is missing). Please use the latest Chrome or Edge.</p>
       ) : dur <= 0 ? (
         <p className="text-sm text-ink-400">Your timeline is empty. Add some media first.</p>
-      ) : state.kind === 'idle' ? (
+      ) : tab === 'queue' ? (
+        <QueueList jobs={jobs} now={now} />
+      ) : kind === 'idle' ? (
         <div className="space-y-5">
           <div>
             <p className="section-title mb-2">Frame</p>
@@ -181,34 +199,82 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
           </details>
           <p className="text-[11px] leading-relaxed text-ink-500">Rendering happens on this device. Options your browser can't encode are disabled.</p>
         </div>
-      ) : state.kind === 'running' ? (
+      ) : kind === 'waiting' && job ? (
+        <div className="space-y-4">
+          <div className="flex items-center gap-2 text-sm"><Clock size={16} className="text-ember-500" /> Waiting in the queue ({waitingAhead} ahead)</div>
+          <p className="text-xs text-ink-400">Exports run one at a time. This one starts automatically. Keep this tab open.</p>
+          <div className="grid grid-cols-2 gap-2"><Button onClick={() => useExportQueue.getState().cancel(job.id)}>Cancel export</Button><Button onClick={() => setActiveId(null)}>Add another export</Button></div>
+        </div>
+      ) : kind === 'running' ? (
         <div className="space-y-4">
           <div className="flex items-center gap-2 text-sm"><Loader2 size={16} className="animate-spin text-ember-500" /> {phaseLabel}</div>
           <div className="h-2 overflow-hidden rounded-full bg-ink-800" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
             <div className="h-2 bg-ember-500 transition-[width]" style={{ width: `${pct}%` }} />
           </div>
-          <p className="text-xs text-ink-400">{Math.round(pct)}% · keep this tab open. Everything is processed on your device.</p>
-          <Button className="w-full" onClick={() => cancelRef.current?.()}>Cancel export</Button>
+          <p className="text-xs text-ink-400">{Math.round(pct)}%{eta !== null ? ` · about ${formatTime(eta)} left` : ''} · keep this tab open. Everything is processed on your device.</p>
+          <div className="grid grid-cols-2 gap-2"><Button onClick={() => job && useExportQueue.getState().cancel(job.id)}>Cancel export</Button><Button onClick={() => setActiveId(null)}>Add another export</Button></div>
         </div>
-      ) : state.kind === 'done' ? (
+      ) : kind === 'done' && job ? (
         <div className="space-y-4 text-center">
           <CheckCircle2 className="mx-auto text-lagoon-400" size={36} />
           <p className="font-medium">Your video is ready</p>
-          <p className="text-xs text-ink-400">{formatBytes(state.size)} · {state.codecs} · rendered in {state.secs.toFixed(1)}s</p>
-          <video src={state.url} controls className="mx-auto max-h-56 rounded-lg bg-black" />
-          <a href={state.url} download={outName} className="btn-primary h-10 w-full text-sm"><Download size={16} /> Download {transparent ? 'WebM' : 'MP4'}</a>
-          <button className="text-xs text-ink-400 hover:text-white" onClick={reset}>Export again</button>
+          <p className="text-xs text-ink-400">{formatBytes(job.size ?? 0)} · {job.codecs} · rendered in {(((job.finishedAt ?? 0) - (job.startedAt ?? 0)) / 1000).toFixed(1)}s</p>
+          {file && <video src={file.url} controls className="mx-auto max-h-56 rounded-lg bg-black" />}
+          {file && <a href={file.url} download={job.fileName} className="btn-primary h-10 w-full text-sm"><Download size={16} /> Download {jobExt === 'webm' ? 'WebM' : 'MP4'}</a>}
+          <button className="text-xs text-ink-400 hover:text-white" onClick={() => setActiveId(null)}>Export again</button>
         </div>
-      ) : (
+      ) : job ? (
         <div className="space-y-4">
-          <div className="flex gap-2 rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm"><AlertTriangle size={16} className="mt-0.5 shrink-0 text-red-400" /> {state.message}</div>
+          <div className="flex gap-2 rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm"><AlertTriangle size={16} className="mt-0.5 shrink-0 text-red-400" /> {job.error}</div>
           <p className="text-xs text-ink-400">Your project is not affected. Try again, or pick a lower resolution, the other video codec, or close other tabs to free memory.</p>
           <div className="grid grid-cols-2 gap-2">
-            <Button onClick={() => setState({ kind: 'idle' })}>Change settings</Button>
-            <Button variant="primary" onClick={run}>Try again</Button>
+            <Button onClick={() => setActiveId(null)}>Change settings</Button>
+            <Button variant="primary" onClick={() => { useExportQueue.getState().retry(job.id); }}>Try again</Button>
           </div>
         </div>
-      )}
+      ) : null}
     </Dialog>
+  );
+}
+
+const STATUS_LABEL: Record<ExportJob['status'], string> = { waiting: 'Waiting', processing: 'Processing', completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled' };
+
+function QueueList({ jobs, now }: { jobs: ExportJob[]; now: number }) {
+  const q = useExportQueue.getState();
+  if (!jobs.length) return <p className="py-6 text-center text-sm text-ink-400" data-testid="queue-empty">No exports yet. Use "Add to queue" on the New export tab to line several exports up.</p>;
+  const finished = jobs.some((j) => j.status !== 'waiting' && j.status !== 'processing');
+  return (
+    <div className="space-y-2" data-testid="export-queue">
+      <ul className="space-y-2">
+        {[...jobs].reverse().map((j) => {
+          const eta = jobEta(j, now);
+          const f = j.status === 'completed' ? jobFile(j.id) : null;
+          return (
+            <li key={j.id} data-status={j.status} className="rounded-lg border border-ink-700 p-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="min-w-0 truncate font-medium text-ink-100">{j.fileName}</span>
+                <span className="shrink-0 rounded-full border border-ink-600 px-2 py-0.5 text-[10px] uppercase tracking-wide text-ink-300" data-testid="job-status">{STATUS_LABEL[j.status]}</span>
+              </div>
+              <p className="mt-0.5 truncate text-ink-500">{j.projectName} · {j.summary}</p>
+              {j.status === 'processing' && (
+                <div className="mt-2">
+                  <div className="h-1.5 overflow-hidden rounded-full bg-ink-800" role="progressbar" aria-label={`Progress ${j.fileName}`} aria-valuenow={Math.round(j.progress)} aria-valuemin={0} aria-valuemax={100}><div className="h-1.5 bg-ember-500" style={{ width: `${j.progress}%` }} /></div>
+                  <p className="mt-1 text-ink-400">{Math.round(j.progress)}%{eta !== null ? ` · about ${formatTime(eta)} left` : ''}</p>
+                </div>
+              )}
+              {j.status === 'completed' && <p className="mt-1 text-ink-400">{formatBytes(j.size ?? 0)} · {j.codecs}{!f ? ' · file is no longer in memory (page was refreshed): export again to get it' : ''}</p>}
+              {(j.status === 'failed' || j.status === 'cancelled') && j.error && <p className="mt-1 text-red-300">{j.error}</p>}
+              <div className="mt-2 flex flex-wrap gap-2">
+                {(j.status === 'waiting' || j.status === 'processing') && <button className="chip" onClick={() => q.cancel(j.id)}><X size={12} /> Cancel</button>}
+                {(j.status === 'failed' || j.status === 'cancelled') && <button className="chip" onClick={() => q.retry(j.id)}><RotateCcw size={12} /> Retry</button>}
+                {f && <a className="chip chip-on" href={f.url} download={j.fileName}><Download size={12} /> Download</a>}
+                {j.status !== 'waiting' && j.status !== 'processing' && <button className="chip" aria-label={`Remove ${j.fileName} from the list`} onClick={() => q.remove(j.id)}><Trash2 size={12} /> Remove</button>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {finished && <button className="text-xs text-ink-400 hover:text-white" onClick={() => q.clearFinished()}>Clear finished</button>}
+    </div>
   );
 }
