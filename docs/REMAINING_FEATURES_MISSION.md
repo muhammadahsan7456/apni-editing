@@ -159,4 +159,4 @@ Begin with the audit, then implement the six features sequentially. Keep testing
 | 3 | Subject-tracking smart reframe | Done (see QA_REPORT) | 78021a2 |
 | 4 | Smart clip suggestions | Done (see QA_REPORT) | a4afb87 |
 | 5 | Speaker diarisation | Done (see QA_REPORT) | 65e5040 |
-| 6 | Export queue | Done (see QA_REPORT) | HASH6 |
+| 6 | Export queue | Done (see QA_REPORT) | e5f0c39 |
