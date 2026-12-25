@@ -9,12 +9,14 @@ import {
   subtitleClips, SUBTITLE_PRESETS, toCues, toSrt, type Segment, type SubtitleStyle,
 } from '../../engine/subtitles';
 import { updateClip, clipEnd } from '../../engine/timeline';
+import { speakerNames } from '../../engine/voice';
 import { Slider } from '../../components/ui/Slider';
 import { Dialog } from '../../components/ui/Dialog';
 import { toast } from '../../components/ui/toastStore';
 import { formatTime } from '../../utils/format';
 import { useEngine } from '../editor/context';
 import { FONTS } from '../editor/fonts';
+import { SpeakersSection } from './SpeakersSection';
 
 type SourceClip = VideoClip | AudioClip;
 
@@ -162,6 +164,8 @@ export function SubtitlesPanel() {
         )}
       </section>
 
+      <SpeakersSection project={project} src={src} assetName={src ? assetName(src) : ''} />
+
       <section className="card space-y-3 p-3" aria-label="Subtitle style">
         <div className="text-sm font-medium text-ink-100">Style</div>
         <div className="grid grid-cols-2 gap-2">
@@ -223,6 +227,7 @@ export function SubtitlesPanel() {
             </div>
           )}
         </div>
+        <datalist id="speaker-names">{speakerNames(project).map((n) => <option key={n} value={n} />)}</datalist>
         <ol className="scrollbar-thin max-h-80 space-y-2 overflow-y-auto pr-1">
           {cues.map((c, i) => (
             <li key={c.id} className={`rounded-lg border p-2 ${selected === c.id ? 'border-ember-500/70 bg-ink-850' : 'border-ink-800 bg-ink-950/60'}`}>
@@ -237,7 +242,7 @@ export function SubtitlesPanel() {
                   onClick={() => apply((p) => mergeSubtitleWithNext(p, c.id))}><Merge size={11} /></button>
                 <button className="rounded p-0.5 text-ink-500 hover:bg-ink-800 hover:text-red-400" aria-label={`Delete subtitle ${i + 1}`} onClick={() => apply((p) => ({ ...p, tracks: p.tracks.map((t) => ({ ...t, clips: t.clips.filter((x) => x.id !== c.id) })) }))}><Trash2 size={11} /></button>
               </div>
-              <input aria-label={`Subtitle ${i + 1} speaker`} placeholder="Speaker (optional)" defaultValue={speakerOf(c.text)} key={`sp-${c.text}`} maxLength={24}
+              <input aria-label={`Subtitle ${i + 1} speaker`} placeholder="Speaker (optional)" list="speaker-names" defaultValue={speakerOf(c.text)} key={`sp-${c.text}`} maxLength={24}
                 className="mb-1 w-full rounded border border-transparent bg-transparent px-1 text-[10px] text-ink-300 outline-none hover:border-ink-700 focus:border-ember-500"
                 onBlur={(e) => { const v = withSpeaker(c.text, e.target.value); if (v !== c.text) apply((p) => updateClip(p, c.id, { text: v })); }}
                 onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />

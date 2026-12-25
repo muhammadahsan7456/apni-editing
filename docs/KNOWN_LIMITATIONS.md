@@ -21,7 +21,6 @@ Honest list of what Apni Editing does not do (yet), and why. Updated as the miss
 - **Clip suggestions** are heuristics only (loudness pauses and picture changes), not AI: they do not understand speech or what is on screen, can miss quiet speech, and suggest at most 12 stretches of 1.5–30 s. Accepted suggestions are added at the end of the timeline as new clips.
 - **Smart reframe** tracks the most active, eye-catching part of the picture with a motion + contrast heuristic. It is not face/person recognition and not a trained model: with several movers it follows the strongest one, a still subject on a plain background can be missed (the frame then stays centred, and you can move it by hand), and busy backgrounds or camera shake can pull the frame away. Tracking runs 5 times per second; rotated clips must be set to rotation 0 first; changing the project shape later needs **Update framing**.
 - **Background removal and subject segmentation are not available.** They need an on-device segmentation model (tens of MB) run on every frame, which is too slow for export on ordinary laptops in this architecture. Chroma key (green screen) is the practical alternative (Phase 10).
-- **Smart clip suggestions** (picking highlights automatically) are not available.
 - Loudness normalisation uses a simplified gated RMS measurement, not a certified EBU R128/LUFS meter.
 
 ## Text and graphics
@@ -52,4 +51,4 @@ Honest list of what Apni Editing does not do (yet), and why. Updated as the miss
 ## Subtitles
 - Speech recognition runs on the device with Whisper Base (~77 MB, downloaded once after consent). Accuracy for Urdu and noisy audio is limited.
 - Word highlighting (karaoke) uses estimated word timing (each word gets time in proportion to its length), not real word timestamps from the model.
-- Speaker labels are typed by hand; automatic speaker detection (diarisation) is not available offline in the browser at a usable size.
+- **Speaker detection** is a heuristic, not a trained diarisation model: it groups subtitles by average voice colour and pitch (up to 4 speakers). Similar voices, overlapping speech, music, noise or subtitles shorter than about 0.4 s of speech can be labelled wrongly (short ones copy the neighbouring label), so check and correct labels by hand. It needs subtitles first and labels whole subtitles, not words. Speaker names are text at the start of a caption ("Name: "), so they also appear in the video unless removed.

@@ -45,7 +45,7 @@ Full matrix with test evidence: [`docs/FEATURE_STATUS.md`](docs/FEATURE_STATUS.m
 - Effects studio (searchable stack, glow, grayscale, sepia, hue, blur, sharpen, vignette), transitions incl. blur, looks.
 - Colour: white balance, tone, whites/blacks, vibrance, RGB, HSL, colour wheels, curves, LUTs, before/after (GPU + CPU fallback).
 - Audio: EQ with presets, basic rumble/hiss filter, ducking, detach audio, volume automation, loudness normalise.
-- Subtitles on your device (Whisper Base, opt-in download), karaoke/word highlight, caption animation, split/merge, speaker labels, SRT.
+- Subtitles on your device (Whisper Base, opt-in download), karaoke/word highlight, caption animation, split/merge, speaker labels (automatic detection is a local heuristic), SRT.
 - Text and graphics: presets and lower thirds, letter/line spacing, outline/box/shadow, shapes, stickers.
 - Masks (rectangle/ellipse, feather, invert) and chroma key.
 - Export MP4: 720p–4K (probed), 16:9/9:16/1:1/4:5/custom ratio, 24–60 fps, quality/bitrate, codec, audio quality, file name, cancel/retry.

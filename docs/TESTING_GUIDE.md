@@ -33,4 +33,6 @@ What the suites check (examples): saved project JSON after each edit and undo; p
 12. Clip suggestions: select a clip with speech → Smart tab → **Suggest clips**. Check the list shows times and reasons, edit a start time, press Preview, Accept one and Reject another. The accepted part appears at the end of the timeline; the original clip is unchanged. Export and check it plays.
 11. Smart reframe: select a video clip with a moving person or object → Inspector → **Smart reframe** → choose 9:16 → **Track subject and reframe**. Play it: the frame follows the subject. Try Zoom and Move frame, then Export and check the file frames the subject the same way. Also try 1:1 and 4:5.
 
+13. Speakers: Subtitles tool → import or generate subtitles for a clip with two different voices → **Detect speakers**. Check the labels follow who talks, rename Speaker 1, fix one subtitle by hand, Export .srt and open it. Export the video and check the names show.
+
 Write down any step that fails (with a screenshot) and send it back.

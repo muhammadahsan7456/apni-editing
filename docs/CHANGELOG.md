@@ -5,6 +5,10 @@
 - **Reverse clip** (Edit → Speed): makes a real reversed copy of the clip's range on the device with WebCodecs (video frames last-to-first, sound reversed), shown with progress and a **Cancel** button. The clip switches to the copy, so the preview, frame-accurate seeking, trimming, speed, effects and the export all play backwards. **Play forward** goes back to the original file and keeps any trim made since; undo works as usual. Reversing the same range again reuses the stored copy. Limit: 3 minutes of source per clip; copies are at most 1920 px on the long side.
 - Backups (.apni) keep the link between a reversed copy and its original; removing the original file from the library only removes the Play forward link.
 
+### Feature 5 — speaker labels (diarisation)
+- **Subtitles → Speakers → Detect speakers**: groups your subtitles by voice (average voice colour + pitch) and labels them Speaker 1, Speaker 2… in order of first appearance. Choose Auto-detect (1–4 speakers; more than one only when the voices are clearly different) or fix the number. Runs on your device, no model download, nothing uploaded, any language. Labelled honestly as a heuristic: similar voices, overlapping speech, music or noise can be mixed up.
+- Rename a speaker once and every subtitle of that speaker changes; fix a single subtitle with its Speaker box; **Remove all speaker labels** keeps the text. Labels are part of the caption text, so they appear in the video, the subtitle list, split/merge and the exported SRT. Undo works.
+
 ### Feature 4 — smart clip suggestions
 - **Smart tab → Clip suggestions**: finds stretches with continuous sound (and cuts long ones at scene changes) and lists start, end, duration and the reason. Preview, edit the times, Accept (adds a new clip at the end of the timeline, original untouched, undoable) or Reject. Clearly labelled as basic heuristics, not AI. Runs on your device.
 

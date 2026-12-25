@@ -25,11 +25,10 @@ Tested in: Linux Chromium (desktop + Pixel 7 emulation) and Linux Firefox, local
 | Audio | Waveform, volume, fades, automation, mute/solo, EQ, rumble/hiss filter, ducking, detach audio | ✅ (clean-up is a basic filter) | Audio tab | v05, v07-audio |
 | Subtitles | On-device Whisper (consent, progress), edit, timing, sync, SRT in/out, styles, fonts | ✅ | Subtitles tool | subtitles.spec, live-hf (live) |
 | Subtitles | Karaoke / current-word highlight, caption animation, split/merge/add, speaker labels | ✅ (word timing estimated) | Subtitles → Style / list | v07-subtitles |
-| Subtitles | Speaker diarisation | ⛔ | — | KNOWN_LIMITATIONS |
+| Subtitles | Speaker diarisation (heuristic voice colour + pitch grouping, Speaker 1/2…; rename, per-cue correction, SRT; local, no model) | ✅ (similar voices / overlap can be mixed up) | Subtitles → Speakers | v08-speakers (Chromium + Firefox), unit voice |
 | Smart | Silence removal, scene cuts, loudness normalise, clean voice | ✅ | Smart tool | v02-features, v07-smart |
 | Smart | Smart clip suggestions (heuristics: continuous sound + scene changes; preview, edit times, accept, reject; accepted ones become new clips, original untouched) | ✅ | Smart tab → Clip suggestions | v08-suggestions (Chromium + Firefox), unit suggest |
 | Smart | Subject-tracking smart reframe (16:9, 9:16, 1:1, 4:5; manual zoom/shift/steadiness; heuristic subject finder; export matches preview) | ✅ (up to 15 min per run; upright clips) | Inspector → Smart reframe | v08-reframe (Chromium + Firefox), unit reframe |
-| Smart | Clip suggestions | ⛔ | — | KNOWN_LIMITATIONS |
 | Text | Presets incl. lower thirds, font upload, letter/line spacing, outline/shadow/box, animations | ✅ | Text tool, Text inspector | qa-editor, v07-text |
 | Graphics | Stickers, shapes (6 kinds, any colour) | ✅ | Stickers tool, Text tool → Shapes | v02-features, v07-text |
 | Visual | Crop, transform, PiP via overlay, masks (rect/ellipse, feather, invert), chroma key | ✅ | Edit tab | v07-masks |

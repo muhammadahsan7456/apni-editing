@@ -3,13 +3,15 @@
  * Local media analysis (no AI model, no network): silence detection from audio loudness and
  * scene-cut detection from frame differences. Runs off the main thread on the user's device.
  */
+import { voicePrint } from '../engine/voice';
 import { ALL_FORMATS, AudioSampleSink, BlobSource, CanvasSink, Input } from 'mediabunny';
 
 export type AnalysisRequest =
   | { type: 'silence'; blob: Blob; from: number; to: number; thresholdDb: number; minSilence: number; padding: number }
   | { type: 'scenes'; blob: Blob; from: number; to: number; sensitivity: number }
   | { type: 'loudness'; blob: Blob; from: number; to: number }
-  | { type: 'subject'; blob: Blob; from: number; to: number };
+  | { type: 'subject'; blob: Blob; from: number; to: number }
+  | { type: 'voices'; blob: Blob; ranges: [number, number][] };
 
 export type AnalysisMessage =
   | { type: 'progress'; value: number }
@@ -17,6 +19,7 @@ export type AnalysisMessage =
   | { type: 'scenes'; cuts: number[] }
   | { type: 'loudness'; activeDb: number; peakDb: number }
   | { type: 'subject'; samples: { t: number; cx: number; cy: number; conf: number }[]; width: number; height: number }
+  | { type: 'voices'; prints: (number[] | null)[] }
   | { type: 'error'; message: string };
 
 const post = (m: AnalysisMessage) => (self as unknown as Worker).postMessage(m);
@@ -26,6 +29,7 @@ self.onmessage = async (e: MessageEvent<AnalysisRequest>) => {
     if (e.data.type === 'silence') await silence(e.data);
     else if (e.data.type === 'loudness') await loudness(e.data);
     else if (e.data.type === 'subject') await subject(e.data);
+    else if (e.data.type === 'voices') await voices(e.data);
     else await scenes(e.data);
   } catch (err) {
     post({ type: 'error', message: err instanceof Error ? err.message : String(err) });
@@ -221,4 +225,45 @@ async function subject(r: Extract<AnalysisRequest, { type: 'subject' }>) {
   input.dispose?.();
   if (!out.length) throw new Error('No frames could be read from this clip.');
   post({ type: 'subject', samples: out, width: 0, height: 0 });
+}
+
+/** Voice print of each source-time range (see engine/voice.ts). Audio is mixed to mono and decimated to ~16 kHz. */
+async function voices(r: Extract<AnalysisRequest, { type: 'voices' }>) {
+  if (!r.ranges.length) { post({ type: 'voices', prints: [] }); return; }
+  const input = new Input({ source: new BlobSource(r.blob), formats: ALL_FORMATS });
+  const track = await input.getPrimaryAudioTrack();
+  if (!track) throw new Error('This clip has no audio to analyse.');
+  if (!(await track.canDecode())) throw new Error("This browser can't decode this clip's audio.");
+  const from = Math.min(...r.ranges.map((x) => x[0])), to = Math.max(...r.ranges.map((x) => x[1]));
+  const span = Math.max(0.001, to - from);
+  let outRate = 0;
+  const chunks: Float32Array[] = [];
+  const sink = new AudioSampleSink(track);
+  for await (const s of sink.samples(from, to)) {
+    const sr = s.sampleRate;
+    const f = Math.max(1, Math.round(sr / 16000));
+    outRate = sr / f;
+    const chans = Math.min(2, s.numberOfChannels);
+    const planes: Float32Array[] = [];
+    for (let c = 0; c < chans; c++) { const b = new Float32Array(s.numberOfFrames); s.copyTo(b, { planeIndex: c, format: 'f32-planar' }); planes.push(b); }
+    const n = Math.floor(s.numberOfFrames / f);
+    const o = new Float32Array(n + 1);
+    o[0] = s.timestamp; // chunk start time rides in slot 0
+    for (let i = 0; i < n; i++) { let a = 0; for (let k = 0; k < f; k++) for (const b of planes) a += b[i * f + k]; o[i + 1] = a / (f * chans); }
+    chunks.push(o);
+    s.close();
+    post({ type: 'progress', value: Math.min(1, (s.timestamp - from) / span) });
+  }
+  input.dispose?.();
+  if (!outRate) throw new Error('This clip has no audio to analyse.');
+  const total = chunks.reduce((a, c) => a + c.length - 1, 0);
+  const all = new Float32Array(total);
+  let pos = 0;
+  const t0 = chunks[0][0];
+  for (const c of chunks) { all.set(c.subarray(1), pos); pos += c.length - 1; }
+  const prints = r.ranges.map(([a, b]) => {
+    const i0 = Math.max(0, Math.round((a - t0) * outRate)), i1 = Math.min(all.length, Math.round((b - t0) * outRate));
+    return i1 - i0 > 1024 ? voicePrint(all.subarray(i0, i1), outRate) : null;
+  });
+  post({ type: 'voices', prints });
 }

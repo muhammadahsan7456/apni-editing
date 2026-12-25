@@ -1,5 +1,16 @@
 # QA Report — Remaining Features Mission
 
+## Feature 5 — Speaker diarisation (2026-12-25)
+
+| Check | Result |
+|---|---|
+| typecheck / lint / build | ✅ |
+| Unit (Vitest) | ✅ 117/117 (adds tests/unit/voice.test.ts: two synthetic voices separated and numbered by first appearance, one voice stays one speaker, forced count, silence/short audio → no print and neighbour label, label/rename/SRT/clear) |
+| v08-speakers (Chromium + Firefox) | ✅ 6/6: heuristic label, Detect speakers on a two-voice fixture labels cues Speaker 1/2/1/2, rename applies to every cue, per-cue correction, exported SRT carries names, exported MP4 valid with the right duration, forced 1 speaker, remove labels, undo, no-subtitles message |
+| Full regression E2E | ✅ 191/191 (desktop Chromium 85, Firefox + mobile Chromium 106) |
+
+Not tested: real recorded conversations (fixture is two synthetic harmonic voices), similar-sounding speakers, Windows Chrome/Edge, Safari, phones.
+
 ## Feature 4 — Smart clip suggestions (2026-12-25)
 
 | Check | Result |
