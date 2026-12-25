@@ -16,6 +16,7 @@ import { toast } from '../../components/ui/toastStore';
 import { ConfirmDialog } from '../../components/ui/Dialog';
 import { ComingSoonBadge } from '../../components/ui/ComingSoon';
 import { useEngine } from './context';
+import { ClipSuggestions } from './ClipSuggestions';
 import { useLive } from './useLive';
 import { addText } from './actions';
 import { useImport } from '../media/useImport';
@@ -473,6 +474,7 @@ function SmartTab() {
               ))}
             </>}
           </div>
+          <ClipSuggestions clip={clip} hasAudio={!!asset?.hasAudio} silenceDb={db} minSilence={minSil} />
           {asset?.hasAudio && (
             <div className="card space-y-3 p-3">
               <div className="flex items-center gap-2 text-sm font-medium text-ink-100"><Sparkles size={16} className="text-ember-400" /> Auto audio clean-up</div>

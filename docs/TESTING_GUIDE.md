@@ -30,6 +30,7 @@ What the suites check (examples): saved project JSON after each edit and undo; p
 8. Projects page → Back up (.apni) → delete the project → Restore the backup.
 9. Reverse: select a video clip → Edit → Speed → **Reverse clip**. Wait for the progress bar. Play the clip: picture and sound run backwards. Export and check the file plays backwards too. Then press **Play forward**.
 10. Background removal: select a video clip with a person → Inspector → **Remove background (AI)** → agree to the one-time download → wait for the progress. Add a colour background. Export MP4 (colour behind the person) and also Export → Advanced → **Transparent background** (WebM; open it in Chrome).
+12. Clip suggestions: select a clip with speech → Smart tab → **Suggest clips**. Check the list shows times and reasons, edit a start time, press Preview, Accept one and Reject another. The accepted part appears at the end of the timeline; the original clip is unchanged. Export and check it plays.
 11. Smart reframe: select a video clip with a moving person or object → Inspector → **Smart reframe** → choose 9:16 → **Track subject and reframe**. Play it: the frame follows the subject. Try Zoom and Move frame, then Export and check the file frames the subject the same way. Also try 1:1 and 4:5.
 
 Write down any step that fails (with a screenshot) and send it back.

@@ -7,6 +7,9 @@
 - **Reverse clip** (Edit → Speed): makes a real reversed copy of the clip's range on the device with WebCodecs (video frames last-to-first, sound reversed), shown with progress and a **Cancel** button. The clip switches to the copy, so the preview, frame-accurate seeking, trimming, speed, effects and the export all play backwards. **Play forward** goes back to the original file and keeps any trim made since; undo works as usual. Reversing the same range again reuses the stored copy. Limit: 3 minutes of source per clip; copies are at most 1920 px on the long side.
 - Backups (.apni) keep the link between a reversed copy and its original; removing the original file from the library only removes the Play forward link.
 
+### Feature 4 — smart clip suggestions
+- **Smart tab → Clip suggestions**: finds stretches with continuous sound (and cuts long ones at scene changes) and lists start, end, duration and the reason. Preview, edit the times, Accept (adds a new clip at the end of the timeline, original untouched, undoable) or Reject. Clearly labelled as basic heuristics, not AI. Runs on your device.
+
 ### Feature 3 — subject-tracking smart reframe
 - **Smart reframe** (Edit → Inspector → Smart reframe, video clips): pick a frame shape (16:9, 9:16, 1:1, 4:5; changes the whole project shape, undoable) and press **Track subject and reframe**. The clip is scaled to fill the frame and its Position X/Y keyframes follow the subject, so the preview and the exported file are drawn by the same code and match.
 - The subject finder is a local heuristic (motion + contrast on a 24x14 grid every 0.2 s), not face or person recognition and not a trained model: no download, no upload. With several movers it follows the strongest blob; when the subject is lost it holds for 1 s, then eases back to its usual position; if nothing is found the frame stays centred.

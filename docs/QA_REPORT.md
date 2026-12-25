@@ -1,5 +1,16 @@
 # QA Report — Remaining Features Mission
 
+## Feature 4 — Smart clip suggestions (2026-12-25)
+
+| Check | Result |
+|---|---|
+| typecheck / lint / build | ✅ |
+| Unit (Vitest) | ✅ 113/113 (adds tests/unit/suggest.test.ts: activity ranges, short ones dropped, scene fallback, 30 s cap, range validation, add-as-new-clip leaves original) |
+| v08-suggestions (Chromium + Firefox) | ✅ 4/4: heuristic label, list with reason, invalid edit blocks Accept, preview, reject, edited accept adds a new clip while the original keeps in/out/start, exported MP4 duration matches, undo |
+| Full regression E2E | ✅ 185/185 (desktop Chromium 82, Firefox + mobile Chromium 103) |
+
+Not tested: Windows Chrome/Edge, Safari, phones, long real-world footage.
+
 ## Feature 3 — Subject-tracking smart reframe (2026-12-25)
 
 | Check | Result |

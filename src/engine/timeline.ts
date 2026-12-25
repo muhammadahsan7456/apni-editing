@@ -787,3 +787,17 @@ export function clearReframe(p: Project, clipId: string): Project {
   delete keyframes.x; delete keyframes.y; delete keyframes.scale;
   return updateClip<VideoClip>(p, clipId, { transform: { ...c.transform, scale: 1, x: 0, y: 0 }, keyframes, reframe: null });
 }
+
+/**
+ * Adds the source range [from, to] of a clip's asset as a NEW clip at the end of the matching track.
+ * The original clip and everything else stay untouched.
+ */
+export function addSuggestedClip(p: Project, sourceClipId: string, from: number, to: number, asset: MediaAsset): { project: Project; clipId: string | null } {
+  const f = findClip(p, sourceClipId);
+  if (!f || (f.clip.type !== 'video' && f.clip.type !== 'audio')) return { project: p, clipId: null };
+  const src = f.clip;
+  const lo = Math.max(src.in, from), hi = Math.min(src.out, to);
+  if (hi - lo < 0.1) return { project: p, clipId: null };
+  const added = addAssetClip(p, asset);
+  return { project: updateClip(added.project, added.clipId, { in: lo, out: hi } as Partial<VideoClip>), clipId: added.clipId };
+}
