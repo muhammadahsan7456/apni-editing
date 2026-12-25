@@ -73,6 +73,15 @@ Output checks on the exported MP4: first frame bright / last frame dark (source 
 
 ---
 
+# Independent Full Project Audit (2026-12-25)
+
+- **Branch:** `qa/full-project-audit-fixes` (from `main` `8c72298`) · **Environment:** Windows 11 x64 (`Node v26.15.1`), Playwright Chromium `161.0.8219.4` (desktop + 9 responsive viewports) & Firefox `162.0.1`.
+- **Checks:** `npm run typecheck` ✅ · `npm run lint` ✅ (0 warnings, 0 errors across 160 files) · `npm test` ✅ (19/19 files, 123/123 tests) · `mobile-chromium` (`responsive.spec.ts`) ✅ (11/11) · `v08-bgremoval.spec.ts` ✅ (2/2 after fetching `Xenova/modnet`) · `desktop-firefox` (`site`, `editor`, `security`) ✅ (19/19) · `desktop-chromium` (`v02`–`v08` + core) ✅ (71/72 on combined run; `v07-effects.spec.ts` 2/2 when re-run without parallel CPU contention).
+- **Live Vercel (`https://apni-editing.vercel.app/`):** `200 OK` with CSP, HSTS, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and `COOP: same-origin`.
+- **Fixes applied:** Removed stale `Background removal: Planned` badge in `LeftPanel.tsx`, updated `/features` and `/ai-tools` status pills to match implemented features, and aligned `v08-bgremoval.spec.ts` model fallback with `subtitles.spec.ts`. See `docs/FULL_PROJECT_AUDIT.md`.
+
+---
+
 # QA Report — Master Development Mission (2026-12-24)
 
 Environment: Linux arm64 sandbox; Playwright Chromium (desktop 1440×900 and Pixel 7 emulation) and Firefox (no WebGL2 → CPU colour path); ffmpeg/ffprobe for output checks. Live checks against https://apni-editing.vercel.app through the machine's proxy (`playwright.live.config.ts`).

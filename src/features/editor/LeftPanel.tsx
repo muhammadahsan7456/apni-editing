@@ -14,7 +14,6 @@ import { importIntoProject } from '../media/importMedia';
 import { formatBytes, formatTime } from '../../utils/format';
 import { toast } from '../../components/ui/toastStore';
 import { ConfirmDialog } from '../../components/ui/Dialog';
-import { ComingSoonBadge } from '../../components/ui/ComingSoon';
 import { useEngine } from './context';
 import { ClipSuggestions } from './ClipSuggestions';
 import { useLive } from './useLive';
@@ -512,8 +511,8 @@ function SmartTab() {
         </>
       )}
       <div className="rounded-lg border border-ink-800 p-3 text-xs text-ink-400">
-        <div className="mb-1 flex items-center gap-2 font-medium text-ink-200">Background removal <ComingSoonBadge label="Planned" /></div>
-        Needs an on-device segmentation model. Auto subtitles are available in the Subtitles tab.
+        <div className="mb-1 font-medium text-ink-200">More on-device tools</div>
+        AI background removal (MODNet) and Smart reframe are in the <strong className="text-ink-200">Edit</strong> tab on the right when a video clip is selected. Auto subtitles and speaker labels are in the <strong className="text-ink-200">Subtitles</strong> tab.
       </div>
     </div>
   );

@@ -6,13 +6,13 @@ const tools = [
   [Film, 'Podcast to Shorts', 'Find the strongest moments in a long recording and cut them into vertical clips.', 'planned'],
   [VolumeX, 'Silence removal', 'Detect pauses and remove them in one click (no AI model needed).', 'available'],
   [Scissors, 'Scene detection', 'Split footage automatically at cuts and scene changes.', 'available'],
-  [Lightbulb, 'Highlight detection & clip suggestions', 'Suggest the best parts of your footage.', 'planned'],
+  [Lightbulb, 'Clip suggestions (heuristics)', 'Suggest active segments from silence and scene analysis (local heuristics, not AI).', 'available'],
   [Wand2, 'Video summarisation', 'Turn a long video into a short recap.', 'planned'],
-  [Eraser, 'Background removal', 'Remove or replace the background behind a person.', 'planned'],
-  [Mic, 'Audio enhancement', 'Reduce noise and even out voice levels.', 'planned'],
-  [Crop, 'Auto reframe', 'Turn landscape video into vertical while keeping the subject in frame.', 'planned'],
+  [Eraser, 'Background removal', 'Remove or replace the background on your device with MODNet (one-time ~6.6 MB download).', 'available'],
+  [Mic, 'Audio clean-up & loudness', 'Normalize loudness (−18 dB), 3-band EQ, ducking and basic rumble/hiss filtering.', 'available'],
+  [Crop, 'Smart reframe (heuristics)', 'Follow moving subjects into 16:9, 9:16, 1:1 or 4:5 using motion/contrast tracking.', 'available'],
   [ScanFace, 'Face tracking', 'Follow faces for reframing and effects.', 'planned'],
-  [Brush, 'Automatic caption styling', 'Animated, on-brand caption styles.', 'planned'],
+  [Brush, 'Caption styling & karaoke', 'Word-by-word karaoke highlight, speaker labels and caption animations.', 'available'],
 ] as const;
 
 export default function AiTools() {

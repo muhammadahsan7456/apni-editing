@@ -24,7 +24,7 @@ async function serveModels(page: Page) {
       return route.fulfill({ status: 200, body, headers: { 'content-type': 'application/octet-stream', 'content-length': String(body.length), 'access-control-allow-origin': '*' } });
     }
 
-    return route.fulfill({ status: 404, body: "Not found", headers: { "access-control-allow-origin": "*" } });
+    return route.continue();
   });
 }
 
