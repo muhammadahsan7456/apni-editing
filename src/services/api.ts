@@ -35,6 +35,7 @@ export class ApiError extends Error {
 }
 
 async function rawFetch(path: string, init: RequestInit = {}, retry = true): Promise<Response> {
+  if (!navigator.onLine) throw new ApiError('You are offline. Local editing is still available.', 0);
   const headers = new Headers(init.headers);
   if (!headers.has('Content-Type') && init.body && typeof init.body === 'string') {
     headers.set('Content-Type', 'application/json');
@@ -55,6 +56,7 @@ async function rawFetch(path: string, init: RequestInit = {}, retry = true): Pro
 
 let refreshing: Promise<boolean> | null = null;
 async function tryRefresh(): Promise<boolean> {
+  if (!navigator.onLine) return false;
   if (refreshing) return refreshing;
   refreshing = (async () => {
     try {

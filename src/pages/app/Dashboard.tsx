@@ -4,6 +4,7 @@ import { Plus, HardDrive, Upload, Loader2, FileUp, Film, ChevronRight } from 'lu
 import { toast } from '../../components/ui/toastStore';
 import { importIntoProject } from '../../features/media/importMedia';
 import { ACCEPT } from '../../services/media';
+import { useOffline } from '../../services/offline';
 import { saveProject, listProjects, storageInfo, type StorageInfo } from '../../services/storage';
 import { newProject, createAndSaveProject } from '../../services/projects';
 import type { Project, AspectPreset } from '../../types/project';
@@ -14,6 +15,7 @@ import { ProjectCard } from '../../features/dashboard/ProjectCard';
 import { useProjectActions } from '../../features/dashboard/useProjectActions';
 
 export default function Dashboard() {
+  const offline = useOffline((s) => s.state);
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [info, setInfo] = useState<StorageInfo | null>(null);
   const nav = useNavigate();
@@ -136,6 +138,10 @@ export default function Dashboard() {
           </div>
         </div>
       )}
+      <p role="status" className="mt-2 text-xs text-ink-500 dark:text-ink-400">
+        {offline === 'ready' ? 'Ready for offline editing and export on this device.' :
+          offline === 'preparing' ? 'Preparing offline editing…' : 'Offline setup unavailable. Stay connected to reload or start an export.'}
+      </p>
       {dialogs}
     </div>
   );

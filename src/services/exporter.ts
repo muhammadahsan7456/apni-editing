@@ -107,7 +107,11 @@ export function startExport(
       const media: Record<string, Blob> = {};
       for (const id of used) {
         const b = await getMedia(id);
-        if (b) media[id] = b;
+        if (!b) {
+          const name = project.assets.find((asset) => asset.id === id)?.name ?? id;
+          throw new Error(`Missing local media “${name}”. Restore a backup or replace the missing media before exporting.`);
+        }
+        media[id] = b;
       }
       const size = presetSize(project, opts.preset, opts.shape ?? 'project', opts.custom);
       const req: ExportRequest = {

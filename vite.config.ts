@@ -1,5 +1,8 @@
 /// <reference types="vitest/config" />
 import { defineConfig, type Plugin } from 'vite';
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
@@ -26,8 +29,23 @@ const csp = (): Plugin => ({
   },
 });
 
+// Generate the manifest after Vite has emitted the HTML and all nested workers.
+const offlineShell = (): Plugin => ({
+  name: 'apni-offline',
+  apply: 'build',
+  enforce: 'post',
+  writeBundle({ dir }) {
+    if (!dir) throw new Error('Offline cache requires a build directory');
+    const template = readFileSync('scripts/offline-worker.js', 'utf8');
+    const assets = ['/index.html', '/favicon.svg', ...readdirSync(join(dir, 'assets')).sort().map((name) => '/assets/' + name)];
+    const hash = createHash('sha256').update(template);
+    for (const path of assets) hash.update(path).update(readFileSync(join(dir, path)));
+    writeFileSync(join(dir, 'sw.js'), template.replace('__ASSETS__', JSON.stringify(assets)).replace('__REVISION__', hash.digest('hex')));
+  },
+});
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), csp()],
+  plugins: [react(), tailwindcss(), csp(), offlineShell()],
   server: {
     proxy: {
       '/api': { target: 'http://localhost:3001', changeOrigin: true },
