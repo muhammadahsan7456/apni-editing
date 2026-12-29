@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Loader2, SlidersHorizontal } from 'lucide-react';
 import { PreviewEngine } from '../../engine/preview';
-import { getMedia, getProject, purgeOrphanMedia, saveProject } from '../../services/storage';
+import { getMedia, getProject, purgeOrphanMedia } from '../../services/storage';
 import { isValidProject, migrateProject } from '../../services/projects';
-import { loadUndo, saveUndo } from '../../services/undoStore';
+import { loadUndo } from '../../services/undoStore';
 import { useEditor, useProject } from '../../stores/editorStore';
-import { useSettings } from '../../stores/settingsStore';
+import { useLocalSave } from '../../features/editor/useLocalSave';
 import { useApplyTheme } from '../../hooks/useTheme';
 import { EngineContext } from '../../features/editor/context';
 import { TopBar } from '../../features/editor/TopBar';
@@ -22,6 +22,7 @@ import { ExportDialog } from '../../features/exports/ExportDialog';
 import { deleteSelected, duplicateSelected, groupSelected, jumpEdit, selectAll, splitAtPlayhead, ungroupSelected } from '../../features/editor/actions';
 import { projectDuration } from '../../engine/timeline';
 import { ShortcutsDialog } from '../../features/editor/ShortcutsDialog';
+import { LeaveEditorGuard } from '../../features/editor/LeaveEditorGuard';
 import { toast } from '../../components/ui/toastStore';
 
 export default function EditorPage() {
@@ -31,7 +32,7 @@ export default function EditorPage() {
   const load = useEditor((s) => s.load);
   const reset = useEditor((s) => s.reset);
   const project = useProject();
-  const autosave = useSettings((s) => s.autosave);
+  const save = useLocalSave();
   const [error, setError] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -49,7 +50,7 @@ export default function EditorPage() {
         load(migrateProject(p));
         const undo = loadUndo(p.id, p.updatedAt);
         if (undo) useEditor.getState().restoreHistory(undo.past.map(migrateProject), undo.future.map(migrateProject));
-        purgeOrphanMedia(p).catch(() => {});
+        purgeOrphanMedia(p, undo).catch(() => {});
       } catch {
         setError('Could not open browser storage. Private/incognito windows may block it.');
       }
@@ -60,62 +61,11 @@ export default function EditorPage() {
   // feed the preview engine
   useEffect(() => { if (project) engine.setProject(project); }, [project, engine]);
 
-  // save
-  const save = useCallback(async () => {
-    const p = useEditor.getState().history?.present;
-    if (!p) return;
-    useEditor.getState().setSaveStatus('saving');
-    try {
-      const at = Date.now();
-      await saveProject({ ...p, updatedAt: at });
-      const h = useEditor.getState().history;
-      if (h && h.present === p) saveUndo(p.id, at, h);
-      if (useEditor.getState().history?.present === p) useEditor.getState().setSaveStatus('saved');
-      else useEditor.getState().setSaveStatus('unsaved');
-    } catch (e) {
-      useEditor.getState().setSaveStatus('error');
-      const full = e instanceof Error && e.name === 'QuotaExceededError';
-      toast.error(full ? 'Browser storage is full, so the latest changes are not saved. Free space (Settings or delete old projects), then retry.' : 'Could not save the project. Your changes are still open here.', { label: 'Retry save', run: () => window.dispatchEvent(new Event('apni:retry-save')) });
-    }
-  }, []);
-  useEffect(() => {
-    const retry = () => { void save(); };
-    window.addEventListener('apni:retry-save', retry);
-    return () => window.removeEventListener('apni:retry-save', retry);
-  }, [save]);
-
-  // never lose work silently: warn before leaving while changes are not stored
-  useEffect(() => {
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      const st = useEditor.getState().saveStatus;
-      if (st === 'unsaved' || st === 'saving' || st === 'error') { e.preventDefault(); e.returnValue = ''; }
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, []);
-
-  // autosave (debounced) + save on tab hide
-  const timer = useRef<number>(0);
-  useEffect(() => {
-    if (!project || !autosave) return;
-    if (useEditor.getState().saveStatus !== 'unsaved') return;
-    clearTimeout(timer.current);
-    timer.current = window.setTimeout(save, 800);
-    return () => clearTimeout(timer.current);
-  }, [project, autosave, save]);
-  useEffect(() => {
-    const onHide = () => { if (document.visibilityState === 'hidden' && useEditor.getState().saveStatus === 'unsaved') save(); };
-    const onBeforeUnload = (e: BeforeUnloadEvent) => { if (useEditor.getState().saveStatus === 'unsaved') { save(); e.preventDefault(); } };
-    document.addEventListener('visibilitychange', onHide);
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => { document.removeEventListener('visibilitychange', onHide); window.removeEventListener('beforeunload', onBeforeUnload); };
-  }, [save]);
-
   // keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (t.closest('input, textarea, select, [contenteditable="true"]') || exportOpen || shortcutsOpen) return;
+      if (t.closest('input, textarea, select, [contenteditable="true"]') || exportOpen || shortcutsOpen || document.querySelector('[aria-modal="true"]')) return;
       const mod = e.ctrlKey || e.metaKey;
       const fps = useEditor.getState().history?.present.settings.fps ?? 30;
       const st = useEditor.getState();
@@ -155,6 +105,7 @@ export default function EditorPage() {
   return (
     <EngineContext.Provider value={engine}>
       <div className="flex h-[100dvh] flex-col overflow-hidden bg-ink-950 text-ink-100">
+        <LeaveEditorGuard save={save} />
         <TopBar layout={layout} onExport={() => { engine.pause(); setExportOpen(true); }} onSave={save} onShortcuts={() => setShortcutsOpen(true)} />
         {layout === 'desktop' ? <DesktopWorkspace /> : layout === 'tablet' ? <TabletWorkspace /> : <PhoneWorkspace />}
         <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} />

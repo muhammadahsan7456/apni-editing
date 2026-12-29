@@ -186,3 +186,23 @@ test.describe('phone touch editing', () => {
     expect(errors).toEqual([]);
   });
 });
+
+test('small phone saves before navigation and reopens the editor offline', async ({ page, context }) => {
+  const errors = trackErrors(page);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/app');
+  await expect(page.getByText(/Ready for offline editing/)).toBeVisible({ timeout: 30000 });
+  await page.getByRole('button', { name: 'New 9:16 project' }).click();
+  await page.getByTitle('Rename project').click();
+  const input = page.getByLabel('Project name', { exact: true });
+  await input.fill('Pocket cut');
+  await input.press('Enter');
+  await page.getByLabel('Back to dashboard').click();
+  await context.setOffline(true);
+  await page.getByRole('link', { name: 'Open Pocket cut' }).click();
+  await expect(page.getByTitle('Rename project')).toHaveText('Pocket cut');
+  await page.reload();
+  await expect(page.getByTitle('Rename project')).toHaveText('Pocket cut');
+  await noHorizontalOverflow(page);
+  expect(errors).toEqual([]);
+});

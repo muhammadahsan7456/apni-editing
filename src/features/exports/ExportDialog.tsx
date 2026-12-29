@@ -86,7 +86,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   return (
     <Dialog open={open} onClose={close} title="Export video" footer={compat.canExport && dur > 0 && kind === 'idle' && tab === 'new' ? (
       <div className="flex flex-wrap items-center gap-2">
-        <p className="min-w-0 basis-full truncate text-[11px] text-ink-500 sm:flex-1 sm:basis-0"><Film size={12} className="mr-1 inline" />MP4 · {size.width}×{size.height} · {outFps} fps · {formatTime(dur)}{bitrate ? ` · ${Number(mbps)} Mbps` : ''}</p>
+        <p className="min-w-0 basis-full truncate text-[11px] text-ink-500 sm:flex-1 sm:basis-0"><Film size={12} className="mr-1 inline" /> {transparent ? 'WebM' : 'MP4'} · {size.width}×{size.height} · {outFps} fps · {formatTime(dur)}{bitrate ? ` · ${Number(mbps)} Mbps` : ''}</p>
         <Button className="min-w-0 flex-1 sm:flex-none" onClick={addToQueue}><ListPlus size={16} /> Add to queue</Button>
         <Button variant="primary" className="min-w-0 flex-1 sm:flex-none" onClick={run}><Download size={16} /> Export {transparent ? 'WebM' : 'MP4'}</Button>
       </div>

@@ -5,6 +5,7 @@
  * Nothing is uploaded anywhere.
  */
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import type { History } from '../engine/history';
 import type { Project } from '../types/project';
 
 interface MediaRecord {
@@ -72,17 +73,23 @@ export async function deleteMedia(id: string): Promise<void> {
   await (await getDB()).delete('media', id);
 }
 
-/**
- * Delete stored media that the project no longer references. Run when a project is opened:
- * undo history lives only in memory, so nothing can bring these assets back after a reload.
- */
-export async function purgeOrphanMedia(p: Project): Promise<number> {
+/** Only remove media unreachable from the saved project and its recoverable undo/redo states. */
+export async function purgeOrphanMedia(p: Project, history: Pick<History<Project>, 'past' | 'future'> | null): Promise<number> {
   const db = await getDB();
   const keep = new Set(p.assets.map((a) => a.id));
-  const tx = db.transaction('media', 'readwrite');
-  const keys = await tx.store.index('projectId').getAllKeys(p.id);
+  if (history) {
+    for (const state of [...history.past, ...history.future]) {
+      for (const asset of state.assets) keep.add(asset.id);
+    }
+  }
+  const tx = db.transaction(['projects', 'media'], 'readwrite');
+  // A newer save in another tab invalidates this cleanup snapshot.
+  const current = await tx.objectStore('projects').get(p.id);
+  if (!current || current.updatedAt !== p.updatedAt) return 0;
+  const media = tx.objectStore('media');
+  const keys = await media.index('projectId').getAllKeys(p.id);
   let n = 0;
-  for (const k of keys) if (!keep.has(k)) { await tx.store.delete(k); n++; }
+  for (const k of keys) if (!keep.has(k)) { await media.delete(k); n++; }
   await tx.done;
   return n;
 }

@@ -17,7 +17,12 @@ const items = [
 export default function AppLayout() {
   useApplyTheme();
   const { user, init } = useAuth();
-  useEffect(() => { void init(); }, [init]);
+  useEffect(() => {
+    const resume = () => void init();
+    resume();
+    window.addEventListener('online', resume);
+    return () => window.removeEventListener('online', resume);
+  }, [init]);
   return (
     <div className="flex min-h-[100dvh] flex-col md:flex-row">
       <aside className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between border-b border-ink-200 bg-ink-50/95 px-4 backdrop-blur md:h-screen md:w-56 md:flex-col md:items-stretch md:justify-start md:border-b-0 md:border-r md:bg-transparent md:px-2.5 md:py-4 dark:border-ink-800 dark:bg-ink-950/95 md:dark:bg-ink-900">

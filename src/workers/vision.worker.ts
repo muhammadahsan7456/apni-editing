@@ -5,7 +5,7 @@
  * user agreed to it.
  * - 'matte': background removal with MODNet. Writes a grey-scale matte video (white = subject).
  */
-import { env, pipeline, RawImage, type ImageSegmentationPipeline } from '@huggingface/transformers';
+import { env, AutoModelForImageSegmentation, AutoProcessor, RawImage, ImageSegmentationPipeline } from '@huggingface/transformers';
 import { ALL_FORMATS, BlobSource, BufferTarget, CanvasSink, CanvasSource, Input, Mp4OutputFormat, Output, QUALITY_HIGH, getFirstEncodableVideoCodec } from 'mediabunny';
 import ortWasm from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
 import ortMjs from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url';
@@ -51,7 +51,14 @@ function progressFn() {
 
 async function loadSeg() {
   if (seg) return seg;
-  seg = (await pipeline('image-segmentation', MATTE_MODEL.id, { dtype: 'q8', device: 'wasm', progress_callback: progressFn() })) as ImageSegmentationPipeline;
+  // MODNet is image-only. Generic pipeline discovery probes an absent text
+  // tokenizer over the network, even when all three model files are cached.
+  const progress_callback = progressFn();
+  const [model, processor] = await Promise.all([
+    AutoModelForImageSegmentation.from_pretrained(MATTE_MODEL.id, { dtype: 'q8', device: 'wasm', progress_callback }),
+    AutoProcessor.from_pretrained(MATTE_MODEL.id, { progress_callback }),
+  ]);
+  seg = new ImageSegmentationPipeline({ task: 'image-segmentation', model, processor });
   post({ type: 'ready' });
   return seg;
 }

@@ -29,7 +29,7 @@ export const useAuth = create<AuthState>((set, get) => {
     ready: false,
 
     async init() {
-      if (get().ready) return;
+      if (get().ready || !navigator.onLine) return;
       if (!hasSessionHint()) {
         set({ user: null, ready: true });
         return;

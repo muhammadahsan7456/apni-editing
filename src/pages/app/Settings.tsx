@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSettings, type Theme } from '../../stores/settingsStore';
 import { useAuth } from '../../stores/authStore';
-import { api } from '../../services/api';
+import { api, type ApiUser } from '../../services/api';
 import { clearAll, requestPersistence, storageInfo, type StorageInfo } from '../../services/storage';
 import { checkCompatibility } from '../../services/compat';
 import { formatBytes } from '../../utils/format';
@@ -12,22 +12,13 @@ import { toast } from '../../components/ui/toastStore';
 
 export default function Settings() {
   const s = useSettings();
-  const { user, init, logout, refreshUser } = useAuth();
+  const { user, logout } = useAuth();
   const [info, setInfo] = useState<StorageInfo | null>(null);
   const [confirm, setConfirm] = useState(false);
-  const [displayName, setDisplayName] = useState('');
-  const [sessions, setSessions] = useState<{ id: string; userAgent?: string; ipAddress?: string; lastUsedAt: string; current: boolean }[]>([]);
-  const [usage, setUsage] = useState<{ plan: { name: string; maxStorageBytes: number }; usage: { projects: number; storageUsedBytes: number; storageQuotaBytes: number } } | null>(null);
   const [delPass, setDelPass] = useState('');
   const [delOpen, setDelOpen] = useState(false);
   const compat = checkCompatibility();
-  useEffect(() => { storageInfo().then(setInfo); void init(); }, [init]);
-  useEffect(() => {
-    if (!user) { setSessions([]); setUsage(null); return; }
-    setDisplayName(user.profile?.displayName ?? user.displayName ?? '');
-    api.sessions().then((r) => setSessions(r.sessions)).catch(() => {});
-    api.usage().then((r) => setUsage(r)).catch(() => {});
-  }, [user]);
+  useEffect(() => { void storageInfo().then(setInfo).catch(() => setInfo(null)); }, []);
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -42,25 +33,7 @@ export default function Settings() {
             <Row label={user.email} hint={user.emailVerified ? 'Email verified' : 'Email not verified'}>
               <Button size="sm" onClick={() => void logout()}>Log out</Button>
             </Row>
-            <Row label="Display name">
-              <div className="flex items-center gap-2">
-                <input aria-label="Display name" className="field w-40" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-                <Button size="sm" onClick={async () => { await api.updateMe({ displayName }); await refreshUser(); toast.success('Profile updated'); }}>Save</Button>
-              </div>
-            </Row>
-            {usage && (
-              <Row label={`Plan: ${usage.plan.name}`} hint={`${usage.usage.projects} cloud projects · ${formatBytes(usage.usage.storageUsedBytes)} of ${formatBytes(usage.usage.storageQuotaBytes)} used`}>
-                <span className="text-xs text-ink-400">Billing inactive</span>
-              </Row>
-            )}
-            <Row label="Active sessions" hint={`${sessions.length} active session${sessions.length === 1 ? '' : 's'}`}>
-              <div className="flex flex-wrap gap-1.5">
-                {sessions.filter((x) => !x.current).slice(0, 3).map((x) => (
-                  <Button key={x.id} size="sm" onClick={async () => { await api.revokeSession(x.id); setSessions((cur) => cur.filter((y) => y.id !== x.id)); toast.info('Session revoked'); }}>Revoke</Button>
-                ))}
-                {sessions.every((x) => x.current) && <span className="text-xs text-ink-500">This device only</span>}
-              </div>
-            </Row>
+            <AccountDetails key={user.id} user={user} />
             <Row label="Delete account" hint="Soft-deletes your cloud account and revokes all sessions. Local browser projects stay untouched.">
               <Button variant="danger" size="sm" onClick={() => setDelOpen(true)}>Delete account</Button>
             </Row>
@@ -138,4 +111,46 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 }
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return <div className="flex items-center justify-between gap-6 py-3"><div><p className="text-sm font-medium">{label}</p>{hint && <p className="text-xs text-ink-500 dark:text-ink-400">{hint}</p>}</div>{children}</div>;
+}
+
+// Keyed by account so an earlier session cannot populate the next profile.
+function AccountDetails({ user }: { user: ApiUser }) {
+  const refreshUser = useAuth((s) => s.refreshUser);
+  const [displayName, setDisplayName] = useState(user.profile?.displayName ?? user.displayName ?? '');
+  const [sessions, setSessions] = useState<Awaited<ReturnType<typeof api.sessions>>['sessions']>();
+  const [usage, setUsage] = useState<Awaited<ReturnType<typeof api.usage>>>();
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      if (!navigator.onLine) return;
+      api.sessions().then((r) => { if (active) setSessions(r.sessions); }).catch(() => { if (active) setSessions(undefined); });
+      api.usage().then((r) => { if (active) setUsage(r); }).catch(() => { if (active) setUsage(undefined); });
+    };
+    refresh();
+    window.addEventListener('online', refresh);
+    return () => { active = false; window.removeEventListener('online', refresh); };
+  }, []);
+  return (
+    <>
+      <Row label="Display name">
+        <div className="flex items-center gap-2">
+          <input aria-label="Display name" className="field w-40" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+          <Button size="sm" onClick={async () => { try { await api.updateMe({ displayName }); await refreshUser(); toast.success('Profile updated'); } catch { toast.error('Profile could not be saved. Check your connection and retry.'); } }}>Save</Button>
+        </div>
+      </Row>
+      {usage && (
+        <Row label={`Plan: ${usage.plan.name}`} hint={`${usage.usage.projects} cloud projects · ${formatBytes(usage.usage.storageUsedBytes)} of ${formatBytes(usage.usage.storageQuotaBytes)} used`}>
+          <span className="text-xs text-ink-400">Billing inactive</span>
+        </Row>
+      )}
+      <Row label="Active sessions" hint={sessions ? `${sessions.length} active session${sessions.length === 1 ? '' : 's'}` : 'Session details unavailable'}>
+        <div className="flex flex-wrap gap-1.5">
+          {sessions?.filter((x) => !x.current).slice(0, 3).map((x) => (
+            <Button key={x.id} size="sm" onClick={async () => { try { await api.revokeSession(x.id); setSessions((cur) => cur?.filter((y) => y.id !== x.id)); toast.info('Session revoked'); } catch { toast.error('Could not revoke this session. Please retry.'); } }}>Revoke</Button>
+          ))}
+          {sessions?.every((x) => x.current) && <span className="text-xs text-ink-500">This device only</span>}
+        </div>
+      </Row>
+    </>
+  );
 }

@@ -15,7 +15,7 @@ describe('vercel.json', () => {
   it('rewrites app routes to index.html but never /assets/*', () => {
     const re = toRe(vercel.rewrites[0].source);
     for (const p of ['/', '/app', '/app/new', '/app/editor/prj_1', '/features']) expect(re.test(p)).toBe(true);
-    expect(re.test('/assets/index-abc.js')).toBe(false);
+    for (const path of ['/assets/index-abc.js', '/sw.js', '/favicon.svg', '/api/v1/health']) expect(re.test(path)).toBe(false);
     expect(vercel.rewrites[0].destination).toBe('/index.html');
   });
   it('caches hashed assets forever and revalidates HTML', () => {
