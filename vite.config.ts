@@ -28,6 +28,11 @@ const csp = (): Plugin => ({
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), csp()],
+  server: {
+    proxy: {
+      '/api': { target: 'http://localhost:3001', changeOrigin: true },
+    },
+  },
   worker: { format: 'es' },
   optimizeDeps: { exclude: [] },
   build: {

@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useSettings, type Theme } from '../../stores/settingsStore';
+import { useAuth } from '../../stores/authStore';
+import { api } from '../../services/api';
 import { clearAll, requestPersistence, storageInfo, type StorageInfo } from '../../services/storage';
 import { checkCompatibility } from '../../services/compat';
 import { formatBytes } from '../../utils/format';
@@ -9,14 +12,61 @@ import { toast } from '../../components/ui/toastStore';
 
 export default function Settings() {
   const s = useSettings();
+  const { user, init, logout, refreshUser } = useAuth();
   const [info, setInfo] = useState<StorageInfo | null>(null);
   const [confirm, setConfirm] = useState(false);
+  const [displayName, setDisplayName] = useState('');
+  const [sessions, setSessions] = useState<{ id: string; userAgent?: string; ipAddress?: string; lastUsedAt: string; current: boolean }[]>([]);
+  const [usage, setUsage] = useState<{ plan: { name: string; maxStorageBytes: number }; usage: { projects: number; storageUsedBytes: number; storageQuotaBytes: number } } | null>(null);
+  const [delPass, setDelPass] = useState('');
+  const [delOpen, setDelOpen] = useState(false);
   const compat = checkCompatibility();
-  useEffect(() => { storageInfo().then(setInfo); }, []);
+  useEffect(() => { storageInfo().then(setInfo); void init(); }, [init]);
+  useEffect(() => {
+    if (!user) { setSessions([]); setUsage(null); return; }
+    setDisplayName(user.profile?.displayName ?? user.displayName ?? '');
+    api.sessions().then((r) => setSessions(r.sessions)).catch(() => {});
+    api.usage().then((r) => setUsage(r)).catch(() => {});
+  }, [user]);
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Settings</h1>
+      <Card title="Account & cloud sync">
+        {!user ? (
+          <Row label="Not signed in" hint="Local editing works offline. Sign in to sync project metadata across devices.">
+            <Link to="/login" className="btn-secondary h-8 px-3 text-xs">Log in</Link>
+          </Row>
+        ) : (
+          <>
+            <Row label={user.email} hint={user.emailVerified ? 'Email verified' : 'Email not verified'}>
+              <Button size="sm" onClick={() => void logout()}>Log out</Button>
+            </Row>
+            <Row label="Display name">
+              <div className="flex items-center gap-2">
+                <input aria-label="Display name" className="field w-40" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+                <Button size="sm" onClick={async () => { await api.updateMe({ displayName }); await refreshUser(); toast.success('Profile updated'); }}>Save</Button>
+              </div>
+            </Row>
+            {usage && (
+              <Row label={`Plan: ${usage.plan.name}`} hint={`${usage.usage.projects} cloud projects · ${formatBytes(usage.usage.storageUsedBytes)} of ${formatBytes(usage.usage.storageQuotaBytes)} used`}>
+                <span className="text-xs text-ink-400">Billing inactive</span>
+              </Row>
+            )}
+            <Row label="Active sessions" hint={`${sessions.length} active session${sessions.length === 1 ? '' : 's'}`}>
+              <div className="flex flex-wrap gap-1.5">
+                {sessions.filter((x) => !x.current).slice(0, 3).map((x) => (
+                  <Button key={x.id} size="sm" onClick={async () => { await api.revokeSession(x.id); setSessions((cur) => cur.filter((y) => y.id !== x.id)); toast.info('Session revoked'); }}>Revoke</Button>
+                ))}
+                {sessions.every((x) => x.current) && <span className="text-xs text-ink-500">This device only</span>}
+              </div>
+            </Row>
+            <Row label="Delete account" hint="Soft-deletes your cloud account and revokes all sessions. Local browser projects stay untouched.">
+              <Button variant="danger" size="sm" onClick={() => setDelOpen(true)}>Delete account</Button>
+            </Row>
+          </>
+        )}
+      </Card>
       <Card title="Appearance">
         <Row label="Theme" hint="The editing workspace always uses the dark theme.">
           <select aria-label="Theme" className="field w-36 shrink-0" value={s.theme} onChange={(e) => s.setTheme(e.target.value as Theme)}>
@@ -58,6 +108,27 @@ export default function Settings() {
       <p className="text-center text-xs text-ink-400">Apni Editing v1.0.0-rc.1 · release candidate</p>
       <ConfirmDialog open={confirm} onClose={() => setConfirm(false)} title="Delete everything?" message="All projects and imported media stored in this browser will be permanently deleted." confirmLabel="Delete everything"
         onConfirm={async () => { await clearAll(); toast.success('All local data deleted'); setInfo(await storageInfo()); }} />
+      {delOpen && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" role="dialog" aria-label="Confirm account deletion">
+          <div className="w-full max-w-sm space-y-3 rounded-xl border border-ink-700 bg-ink-900 p-5">
+            <h2 className="text-sm font-semibold text-white">Delete cloud account?</h2>
+            <p className="text-xs text-ink-400">Enter your password to confirm. Your local browser projects will not be deleted.</p>
+            <input type="password" aria-label="Confirm password" className="field w-full" value={delPass} onChange={(e) => setDelPass(e.target.value)} placeholder="Password" />
+            <div className="flex justify-end gap-2">
+              <Button size="sm" onClick={() => { setDelOpen(false); setDelPass(''); }}>Cancel</Button>
+              <Button variant="danger" size="sm" onClick={async () => {
+                try {
+                  await api.deleteMe(delPass);
+                  await logout();
+                  setDelOpen(false);
+                  setDelPass('');
+                  toast.success('Account deleted');
+                } catch (e) { toast.error(e instanceof Error ? e.message : 'Could not delete account'); }
+              }}>Delete</Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

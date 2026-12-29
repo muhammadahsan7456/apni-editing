@@ -50,6 +50,7 @@ const Privacy = lazy(() => import('../pages/site/Legal').then((m) => ({ default:
 const Terms = lazy(() => import('../pages/site/Legal').then((m) => ({ default: m.Terms })));
 const Login = lazy(() => import('../pages/site/Auth').then((m) => ({ default: m.Login })));
 const Register = lazy(() => import('../pages/site/Auth').then((m) => ({ default: m.Register })));
+const ForgotPassword = lazy(() => import('../pages/site/Auth').then((m) => ({ default: m.ForgotPassword })));
 const NotFound = lazy(() => import('../pages/site/NotFound'));
 const AppLayout = lazy(() => import('../layouts/AppLayout'));
 const Dashboard = lazy(() => import('../pages/app/Dashboard'));
@@ -78,6 +79,7 @@ const router = createBrowserRouter([
       { path: '/terms', element: S(<Terms />) },
       { path: '/login', element: S(<Login />) },
       { path: '/register', element: S(<Register />) },
+      { path: '/forgot-password', element: S(<ForgotPassword />) },
       { path: '*', element: S(<NotFound />) },
     ],
   },

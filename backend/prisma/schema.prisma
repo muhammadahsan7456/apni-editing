@@ -1,0 +1,398 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum MediaKind {
+  VIDEO
+  AUDIO
+  IMAGE
+  FONT
+  OTHER
+}
+
+enum UploadStatus {
+  PENDING
+  READY
+  FAILED
+  DELETED
+}
+
+enum ExportJobStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum PlanCode {
+  FREE
+  PRO
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  TRIALING
+  PAST_DUE
+  CANCELLED
+  EXPIRED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentProviderCode {
+  STUB
+  JAZZCASH
+  EASYPAISA
+  BANK_TRANSFER
+}
+
+enum RefundStatus {
+  REQUESTED
+  APPROVED
+  PROCESSED
+  REJECTED
+}
+
+model User {
+  id            String        @id @default(cuid())
+  email         String        @unique
+  passwordHash  String?
+  googleSub     String?       @unique
+  role          UserRole      @default(USER)
+  status        AccountStatus @default(ACTIVE)
+  emailVerified Boolean       @default(false)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  deletedAt     DateTime?
+
+  profile            UserProfile?
+  settings           UserSettings?
+  sessions           Session[]
+  refreshTokens      RefreshToken[]
+  emailVerifications EmailVerificationToken[]
+  passwordResets     PasswordResetToken[]
+  projects           Project[]
+  cloudMedia         CloudMediaAsset[]
+  storageUsage       StorageUsage?
+  exportJobs         ExportJob[]
+  aiUsages           AiUsageRecord[]
+  subscriptions      UserSubscription[]
+  payments           PaymentTransaction[]
+  auditLogs          AuditLog[]
+
+  @@index([status])
+}
+
+model UserProfile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  displayName String
+  avatarUrl   String?
+  bio         String?
+  locale      String   @default("en-PK")
+  country     String   @default("PK")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UserSettings {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  theme         String   @default("dark")
+  editorMode    String   @default("beginner")
+  defaultExport String   @default("1080p")
+  defaultFps    Int      @default(30)
+  autosaveSec   Int      @default(3)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Session {
+  id         String    @id @default(cuid())
+  userId     String
+  userAgent  String?
+  ipAddress  String?
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  lastUsedAt DateTime  @default(now())
+  createdAt  DateTime  @default(now())
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model RefreshToken {
+  id          String    @id @default(cuid())
+  userId      String
+  sessionId   String
+  tokenHash   String    @unique
+  replacedBy  String?
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([sessionId])
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Project {
+  id             String    @id @default(cuid())
+  userId         String
+  clientLocalId  String?
+  name           String
+  width          Int       @default(1920)
+  height         Int       @default(1080)
+  fps            Int       @default(30)
+  durationSec    Float     @default(0)
+  schemaVersion  Int       @default(2)
+  currentVersion Int       @default(1)
+  isDeleted      Boolean   @default(false)
+  deletedAt      DateTime?
+  lastSyncedAt   DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  versions   ProjectVersion[]
+  media      CloudMediaAsset[]
+  exportJobs ExportJob[]
+
+  @@unique([userId, clientLocalId])
+  @@index([userId, isDeleted, updatedAt])
+}
+
+model ProjectVersion {
+  id            String   @id @default(cuid())
+  projectId     String
+  versionNumber Int
+  label         String?
+  snapshotJson  Json
+  checksum      String?
+  createdById   String?
+  createdAt     DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, versionNumber])
+  @@index([projectId, createdAt])
+}
+
+model CloudMediaAsset {
+  id          String       @id @default(cuid())
+  userId      String
+  projectId   String?
+  storageKey  String       @unique
+  fileName    String
+  mimeType    String
+  kind        MediaKind
+  sizeBytes   BigInt
+  durationSec Float?
+  width       Int?
+  height      Int?
+  status      UploadStatus @default(PENDING)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+  @@index([projectId])
+}
+
+model StorageUsage {
+  id         String   @id @default(cuid())
+  userId     String   @unique
+  usedBytes  BigInt   @default(0)
+  quotaBytes BigInt   @default(1073741824) // 1 GB default free quota
+  fileCount  Int      @default(0)
+  updatedAt  DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ExportJob {
+  id           String          @id @default(cuid())
+  userId       String
+  projectId    String?
+  fileName     String
+  preset       String
+  fps          Int             @default(30)
+  width        Int             @default(1280)
+  height       Int             @default(720)
+  status       ExportJobStatus @default(QUEUED)
+  progress     Int             @default(0)
+  outputKey    String?
+  errorMessage String?
+  attempts     Int             @default(0)
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status, createdAt])
+}
+
+model AiUsageRecord {
+  id          String   @id @default(cuid())
+  userId      String
+  feature     String   // e.g. 'subtitles_whisper', 'bg_removal_modnet', 'cloud_ai'
+  provider    String   @default("local")
+  unitsUsed   Float    @default(0)
+  unitType    String   @default("seconds")
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, feature, createdAt])
+}
+
+model SubscriptionPlan {
+  id                 String   @id @default(cuid())
+  code               PlanCode @unique
+  name               String
+  monthlyPricePkr    Int      @default(0)
+  maxProjects        Int      @default(20)
+  maxStorageBytes    BigInt   @default(1073741824)
+  maxCloudExportsMo  Int      @default(10)
+  maxAiMinutesMo     Int      @default(30)
+  isActive           Boolean  @default(true)
+  featuresJson       Json?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  subscriptions UserSubscription[]
+}
+
+model UserSubscription {
+  id                 String             @id @default(cuid())
+  userId             String
+  planId             String
+  status             SubscriptionStatus @default(ACTIVE)
+  currentPeriodStart DateTime           @default(now())
+  currentPeriodEnd   DateTime?
+  cancelAtPeriodEnd  Boolean            @default(false)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  user     User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan     SubscriptionPlan     @relation(fields: [planId], references: [id])
+  payments PaymentTransaction[]
+
+  @@index([userId, status])
+}
+
+model PaymentTransaction {
+  id             String              @id @default(cuid())
+  userId         String
+  subscriptionId String?
+  provider       PaymentProviderCode @default(STUB)
+  providerRef    String?             @unique
+  idempotencyKey String              @unique
+  amountPkr      Int
+  currency       String              @default("PKR")
+  status         PaymentStatus       @default(PENDING)
+  rawMetadata    Json?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscription UserSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  refunds      RefundRecord[]
+
+  @@index([userId, createdAt])
+}
+
+model RefundRecord {
+  id            String       @id @default(cuid())
+  transactionId String
+  amountPkr     Int
+  reason        String
+  status        RefundStatus @default(REQUESTED)
+  providerRef   String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  transaction PaymentTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([transactionId])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  action     String
+  entityType String?
+  entityId   String?
+  ipAddress  String?
+  userAgent  String?
+  meta       Json?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([action, createdAt])
+}
